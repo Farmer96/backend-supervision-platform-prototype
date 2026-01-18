@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.TaskRunUseMapper">
+    <select id="queryUseTaskRunCount" resultType="java.lang.Integer">
+        SELECT COALESCE(COUNT(1), 0)
+        FROM public.task_run_use_info
+        <where>
+            <if test="start != null">
+                and create_time >= #{start}
+            </if>
+            <if test="end != null">
+                and #{end} >= create_time
+            </if>
+        </where>
+    </select>
+    <select id="listSupervision" resultType="io.boot.fast.dao.domain.dto.TaskRunUseDto">
+        SELECT a.*,b.task_name FROM task_run_use_info a
+        left join task_info b on a.task_code = CAST(b.id AS VARCHAR)
+        <where>
+            <if test="startTime != null">
+                and a.create_time >= #{start}
+            </if>
+            <if test="endTime != null">
+                and #{end} >= a.create_time
+            </if>
+            <if test="vin!=null and vin!=''">
+                and a.car_vim=#{vin}
+            </if>
+            <if test="executeStatus!=null and executeStatus!='' and executeStatus==1">
+                and a.task_data_validation is null or a.task_data_validation = <![CDATA['']]>
+            </if>
+            <if test="executeStatus!=null and executeStatus!='' and executeStatus==0">
+                and a.task_data_validation is not null or a.task_data_validation != <![CDATA['']]>
+            </if>
+        </where>
+    </select>
+
+    <select id="selectErrorCountWithTaskErrorBase" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM task_run_use_info a, task_error_base b where
+        a.id = b.task_run_car_info_id AND b.task_son_code = #{taskSonCode}
+        and (b.process_status != '100' OR b.process_status IS NULL)
+        AND a.car_vim = #{carVim}
+        <if test="taskCode != null">
+            AND a.task_code = #{taskCode}
+        </if>
+        <if test="startTime != null">
+            AND a.create_time >= #{startTime}
+        </if>
+        <if test="endTime != null">
+            AND a.create_time <![CDATA[<=]]> #{endTime}
+        </if>
+    </select>
+    <select id="queryUseRunErrorCount" resultType="java.lang.Integer">
+        SELECT COUNT(DISTINCT A.id)
+        FROM task_run_use_info A
+        WHERE EXISTS (
+        SELECT 1
+        FROM task_error_base C
+        WHERE C.task_run_car_info_id = A.id
+        AND C.task_son_code = '5'
+        AND (C.process_status != '100' OR C.process_status IS NULL)
+        <if test="param.startDate != null">
+            AND C.create_time >= #{param.startDate}
+        </if>
+        <if test="param.endDate != null">
+            AND #{param.endDate} >= C.create_time
+        </if>
+        )
+        <if test="param.startDate != null">
+            AND A.create_time >= #{param.startDate}
+        </if>
+        <if test="param.endDate != null">
+            AND #{param.endDate} >= A.create_time
+        </if>
+
+    </select>
+</mapper>

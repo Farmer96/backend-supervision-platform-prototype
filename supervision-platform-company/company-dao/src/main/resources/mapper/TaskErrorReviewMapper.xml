@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="io.boot.fast.dao.mapper.TaskErrorReviewMapper">
+    <select id="queryList" resultType="io.boot.fast.dao.domain.vo.TaskErrorReviewVo">
+        select
+         ter.*,
+        teb.task_code,
+        teb.car_vim vin,
+        teb.task_son_code businessType,
+        teb.task_error_code errorCode,
+        teb.problem_desc problemDesc,
+        teb.create_time exceptionTime,
+        ti.task_name,
+        teb.task_error_text errorText,
+        teb.exception_category exceptionCategory,
+        tr.task_data_type data_type,
+        teb.exception_code,
+        ti.task_type
+        from public.task_error_review ter
+        left join public.task_error_base teb  on ter.task_error_id = teb."id"
+        left join task_info ti on teb.task_code = ti.task_code
+        left join task_run_car_info tr on teb.task_run_car_info_id = tr.id and teb.task_son_code = '1'
+        left JOIN task_error_info b ON b.task_error_code::text = ANY(string_to_array(teb.task_error_code, ','))
+        where ter.process_status != 104 and ter.is_del = 0
+
+        <if test="reviewStatusList != null and !reviewStatusList.isEmpty()">
+            and ter.review_status in
+            <foreach collection="reviewStatusList" item="reviewStatus" index="index" separator="," open="(" close=")">
+                #{reviewStatus}
+            </foreach>
+        </if>
+
+        <if test="serviceCompanyId != null and serviceCompanyId > -1  ">
+            and  ter.service_company_id = #{serviceCompanyId}
+        </if>
+        <if test="priorityLevel != null and priorityLevel > -1  ">
+            and  ter.priority_level = #{priorityLevel}
+        </if>
+        <if test="dataType != null and dataType != '' ">
+            and  tr.task_data_type = #{dataType}
+        </if>
+        <if test="businessType != null and businessType != '' ">
+            and  teb.task_son_code = #{businessType}
+        </if>
+        <if test="taskCode != null and taskCode != '' ">
+            and  teb.task_code = #{taskCode}
+        </if>
+        <if test="processStatus != null ">
+            and  ter.process_status = #{processStatus}
+        </if>
+        <if test="exceptionCode != null and exceptionCode != '' ">
+            and  teb.exception_code = #{exceptionCode}
+        </if>
+        <if test="errorCode!=null and errorCode!=''">
+            and teb.task_error_code LIKE concat('%', #{errorCode}, '%')
+        </if>
+        <if test="errorText!=null and errorText!=''">
+            and teb.task_error_text like concat('%', #{errorText}, '%')
+        </if>
+        <if test="companyName != null and companyName != '' ">
+            and  ter.company_name  like concat('%', #{companyName}, '%')
+        </if>
+        <if test="taskType != null  ">
+            and  ti.task_type = #{taskType}
+        </if>
+        <if test="vin != null and vin != '' ">
+            and  teb.car_vim = #{vin}
+        </if>
+        <if test="exceptionType != null  ">
+            and   teb.is_feed_back = #{exceptionType}
+        </if>
+        <if test="id != null  ">
+            and   ter.id = #{id}
+        </if>
+        <if test="exceptionCategory != null and exceptionCategory != ''">
+            and teb.exception_category = #{exceptionCategory}
+        </if>
+        <if test="startTime != null">
+            and ter.create_time >= #{startTime}
+        </if>
+        <if test="endTime != null">
+            and #{endTime} >= ter.create_time
+        </if>
+        <if test="taskErrorLevel!=null and taskErrorLevel!=''">
+            and b.task_errorlevel = #{taskErrorLevel}
+        </if>
+        <if test="taskErrorCode!=null and taskErrorCode!=''">
+            and b.task_error_type = #{taskErrorCode}
+        </if>
+        <if test="errorSource!=null and errorSource!=''">
+            and ter.error_source = #{errorSource}
+        </if>
+        <if test="reviewStartTime != null">
+            and ter.review_time >= #{reviewStartTime}
+        </if>
+        <if test="reviewEndTime != null">
+            and #{reviewEndTime} >= ter.review_time
+        </if>
+        ORDER BY  ter.create_time DESC
+    </select>
+</mapper>

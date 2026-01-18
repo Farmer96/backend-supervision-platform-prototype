@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.TaskInfoMapper">
+    <select id="selectFenceCarStatisticsByTaskIdSet" resultType="io.boot.fast.dao.domain.entity.TaskInfo">
+        with fence_code_temp(task_code, fence_code) as (select task_code, fence_code from task_fence
+        where fence_code IS NOT NULL and task_code in
+        <foreach collection="taskCodeSet" item="taskCode" index="index" separator="," open="(" close=")">
+            #{taskCode}
+        </foreach>),
+        log_temp(task_code, fence_code, car_vim, count) as (select a.task_code,
+                                                                               a.fence_code,
+                                                                               b.car_vim,
+                                                                               count(1) as count
+    from fence_code_temp as a
+        left join task_run_car_info as b
+    on (a.fence_code = b.electronic_fence_code and a.task_code=b.task_code)
+    group by a.task_code, a.fence_code, b.car_vim),
+        log_car_temp(task_code, vim_count) as (
+    select task_code, count (car_vim) as vim_count
+    from log_temp
+    where car_vim is not null
+    group by task_code),
+        log_fence_temp(task_code, fence_code, fence_use_flag, fence_not_use_flag) as (
+    SELECT task_code, fence_code, CASE WHEN count (car_vim) > 0 THEN 1 ELSE 0 END AS fence_use_flag, SUM (CASE WHEN car_vim IS NULL THEN 1 ELSE 0 END) AS fence_not_use_flag
+    FROM log_temp
+    GROUP BY task_code, fence_code),
+        log_task_temp(task_code, fence_count, fence_use_ratio) as (
+    select task_code, count (fence_code) as fence_count, sum (fence_use_flag) * 100 / count (fence_code) as fence_use_ratio
+    from log_fence_temp
+    group by task_code),
+        result_temp(task_code, carCount, fenceCount, fenceUsageRate) as (
+    select task.task_code as task_code, COALESCE (car.vim_count, 0) as carCount, task.fence_count as fenceCount, task.fence_use_ratio as fenceUsageRate
+    from log_task_temp as task
+        left join log_car_temp as car
+    on car.task_code = task.task_code)
+    select *
+    from result_temp;
+    </select>
+
+    <select id="topAreaSumMileage" resultType="io.boot.fast.dao.domain.dto.StatisticsDataDto">
+        with log_mileage_sum_temp(fence_code, mileage_sum)
+                 as (select trc.electronic_fence_code, sum(trc.task_data_mileage) as mileage_sum
+                    FROM task_run_car_info trc
+                    LEFT JOIN task_info ti ON trc.task_code = ti.task_code
+                    <where>
+                        <if test="areaCode != null">
+                            and ti.city_code = #{areaCode}
+                        </if>
+                    </where>
+                     group by electronic_fence_code),
+             fence_area_temp(fence_code, area_code, top_code) as (select fence.fence_code,
+                                                                         area.area_code,
+                                                                         split_part(area.root_path, ',', 1) as top_code
+                                                                  from electronic_fence as fence
+                                                                           left join base_area as area on fence.fence_city_code = area.area_code
+                                                                  where fence.fence_code in
+                                                                        (select distinct fence_code from log_mileage_sum_temp)),
+             fence_top_area_temp(fence_code, top_area_code, top_area_name) as (select a.fence_code,
+                                                                                      b.area_code as top_area_code,
+                                                                                      b.area_name as top_area_name
+                                                                               from fence_area_temp as a
+                                                                                        left join base_area as b on a.top_code = b.area_code),
+             result_temp(key, value_one) as (select top.top_area_name as key, sum (log.mileage_sum) as value_one
+        from fence_top_area_temp as top
+            left join log_mileage_sum_temp as log
+        on top.fence_code = log.fence_code
+        group by top.top_area_name)
+        select *
+        from result_temp
+    </select>
+
+    <select id="queryUseFenceCount" resultType="java.lang.Integer">
+        SELECT COUNT(DISTINCT trc.electronic_fence_code)
+        FROM task_run_car_info trc
+        LEFT JOIN task_info ti ON trc.task_code = ti.task_code
+        <where>
+            <if test="areaCodeList != null and !areaCodeList.isEmpty()">
+                and ti.city_code in
+                <foreach collection="areaCodeList" item="areaCode" index="index" separator="," open="(" close=")">
+                    #{areaCode}
+                </foreach>
+            </if>
+        </where>
+    </select>
+
+    <select id="queryTaskRunCount" resultType="java.lang.Integer">
+        SELECT COALESCE(COUNT(1), 0)
+        FROM public.task_run_car_info
+        <where>
+            <if test="start != null">
+                and create_time >= #{start}
+            </if>
+            <if test="end != null">
+                and #{end} >= create_time
+            </if>
+        </where>
+    </select>
+
+    <select id="queryTaskSonCountList" resultType="io.boot.fast.dao.domain.dto.StatisticsDataDto">
+        select task_son_code as key, count(task_son_code) as valueOne
+        from task_son where 1 = 1
+        <if test="start != null">
+            and create_time >= #{start}
+        </if>
+        <if test="end != null">
+            and #{end} >= create_time
+        </if>
+        group by task_son_code
+    </select>
+
+    <select id="selectSonStatusList" resultType="io.boot.fast.dao.domain.entity.TaskSon">
+        select task_son_id as id, (0 >= count(task_data_validation))::INT as task_status
+        from public.task_run_car_info
+        where task_id = #{taskId}
+        group by task_son_id
+    </select>
+
+    <select id="selectTaskFencePzs" resultType="io.boot.fast.dao.domain.vo.TaskFencePz">
+        SELECT a.task_code as taskCode, a.fence_code as fenceCode,a.fence_data as geom FROM public.task_fence a left join task_info b on a.task_code = b.task_code
+        where b.task_process_status = 303
+	    and b.status in (604,603)
+	    and b.task_over_reason is null
+        and a.fence_data is not null
+        <if test="date != null">
+            and  #{date} >= b.task_start_time
+            and  b.task_end_time >= #{date}
+        </if>
+    </select>
+</mapper>

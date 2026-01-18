@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.TaskHgComplanyMapper">
+
+    <select id="getTaskInfoCount" resultType="Integer">
+        SELECT COUNT(ti.id) AS count
+        FROM task_info ti
+        INNER JOIN task_hg_complany thc ON ti.task_code = thc.task_code
+        <where>
+            <if test="busineCode != null and busineCode != ''">
+                AND thc.complany_busine_code = #{busineCode}
+            </if>
+            <if test="techCode != null and techCode != ''">
+                AND thc.complany_tech_code = #{techCode}
+            </if>
+            <if test="status != null and status != ''">
+                AND ti.status = #{status}
+            </if>
+        </where>
+    </select>
+
+    <select id="getTaskInfoUseCount" resultType="Map">
+        SELECT
+        COUNT(DISTINCT thc.task_code) AS taskCount,
+        COUNT(DISTINCT thc.complany_busine_code) AS busineCount,
+        COUNT(DISTINCT thc.complany_tech_code) AS techCount
+        FROM
+        task_info ti
+        INNER JOIN
+        task_hg_complany thc
+        ON
+        ti.task_code = thc.task_code
+        <where>
+            <if test="companyId != null and companyId != ''">
+                AND thc.company = #{companyId}
+            </if>
+            <if test="status != null and status != ''">
+                AND ti.status = #{status}
+            </if>
+        </where>
+    </select>
+
+    <select id="getTaskInfoBybusineCodeqAndTechCode" resultType="io.boot.fast.dao.domain.entity.TaskInfo">
+        SELECT  distinct ti.*
+        FROM task_info ti
+        INNER JOIN task_hg_complany thc ON ti.task_code = thc.task_code
+        <where>
+            <if test="busineCode != null and busineCode != ''">
+                AND thc.complany_busine_code = #{busineCode}
+            </if>
+            <if test="techCode != null and techCode != ''">
+                AND thc.complany_tech_code = #{techCode}
+            </if>
+            <if test="status != null and status != ''">
+                AND ti.status = #{status}
+            </if>
+        </where>
+    </select>
+
+</mapper>
+

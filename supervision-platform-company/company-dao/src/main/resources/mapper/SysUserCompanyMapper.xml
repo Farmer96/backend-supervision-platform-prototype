@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.SysUserCompanyMapper">
+
+	<resultMap type="io.boot.fast.dao.domain.entity.SysUserCompany" id="SysUserCompanyResult">
+		<result property="userId"     column="user_id"      />
+		<result property="CompanyId"     column="company_id"      />
+	</resultMap>
+
+	<delete id="deleteUserCompanyByUserId" parameterType="Long">
+		delete from sys_user_company where user_id=#{userId}
+	</delete>
+	
+	<select id="countUserCompanyByCompanyId" resultType="Integer">
+	    select count(1) from sys_user_company where company_id=#{companyId}
+	</select>
+	
+	<delete id="deleteUserCompany" parameterType="Long">
+ 		delete from sys_user_company where user_id in
+ 		<foreach collection="array" item="userId" open="(" separator="," close=")">
+ 			#{userId}
+        </foreach> 
+ 	</delete>
+	
+	<insert id="insertUserCompany">
+		insert into sys_user_company(user_id, company_id) values
+        (#{userId},#{companyId})
+	</insert>
+	
+	<delete id="deleteUserCompanyInfo" parameterType="io.boot.fast.dao.domain.entity.SysUserCompany">
+		delete from sys_user_Company where user_id=#{userId} and company_id=#{companyId}
+	</delete>
+	
+	<delete id="deleteUserCompanyInfos">
+	    delete from sys_user_Company where company_id=#{companyId} and user_id in
+ 	    <foreach collection="userIds" item="userId" open="(" separator="," close=")">
+ 	        #{userId}
+            </foreach> 
+	</delete>
+</mapper> 

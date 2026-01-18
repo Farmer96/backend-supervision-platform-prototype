@@ -1,0 +1,200 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.ElectronicFenceMapper">
+
+    <select id="fenceStatisticsByAreaCode" resultType="io.boot.fast.dao.domain.dto.FenceAreaCountDto">
+        select COALESCE(sum(mileage), 0) as fence_mileage_sum, COALESCE(sum(fence_area), 0) as fence_area_sum, COALESCE(count(1), 0) as fence_area_count
+        from electronic_fence
+        where is_del = 0 and company_id = #{companyId}
+        <if test="fenceType != null and fenceType != ''">
+            and fence_type = #{fenceType}
+        </if>
+        <if test="areaCode != null and areaCode != ''">
+            and fence_city_code in (WITH RECURSIVE area_tree AS (SELECT area_code
+              , level
+                FROM base_area
+                WHERE area_code = #{areaCode} -- 指定查询起点（如浙江省）
+                UNION ALL
+                SELECT a.area_code
+              , a.level
+                FROM base_area a
+                JOIN area_tree t ON a.parent_code = t.area_code)
+                SELECT area_code
+                FROM area_tree)
+        </if>
+    </select>
+
+    <select id="useFenceCount" resultType="java.lang.Integer">
+        select COALESCE(count(distinct electronic_fence_code), 0)
+        from task_run_car_info
+        where company_id = #{companyId}
+          and electronic_fence_code in (select fence_code
+                                        from electronic_fence
+        where is_del = 0  and  company_id = #{companyId}
+        <if test="fenceType != null and fenceType != ''">
+            and fence_type = #{fenceType}
+        </if>
+        <if test="areaCode != null and areaCode != ''">
+            and fence_city_code in (WITH RECURSIVE area_tree AS (SELECT area_code, level
+                                                                 FROM base_area
+                                                                 WHERE area_code = #{areaCode} -- 指定查询起点（如浙江省）
+                                                                 UNION ALL
+                                                                 SELECT a.area_code, a.level
+                                                                 FROM base_area a
+                                                                          JOIN area_tree t ON a.parent_code = t.area_code)
+                                    SELECT area_code
+                                    FROM area_tree)
+        </if>)
+    </select>
+
+    <select id="selectElectronicFenceList" resultType="io.boot.fast.dao.domain.entity.ElectronicFence">
+        with exist_fence_temp(electronic_fence_code) as (select distinct electronic_fence_code
+                                                         from task_run_car_info
+                                                         where  1 = 1
+
+        <if test="companyId != null">
+            and company_id = #{companyId}
+        </if>),
+        result_temp as (select *
+                        from electronic_fence
+        where 1 = 1 and is_del = 0
+        <if test="companyId != null">
+            and company_id = #{companyId}
+        </if>
+        <if test="status != null">
+            <choose>
+                <when test="status == 202">
+                    and fence_code in (select electronic_fence_code from exist_fence_temp)
+                </when>
+                <when test="status == 203">
+                    and fence_code not in (select electronic_fence_code from exist_fence_temp)
+                </when>
+                <otherwise>
+                </otherwise>
+            </choose>
+        </if>
+        <if test="ew.sqlSegment != null and ew.sqlSegment != ''">
+            and ${ew.sqlSegment}
+        </if>
+        order by fence_area desc,usable_flag desc,create_time desc
+        )
+        select *
+        from result_temp
+    </select>
+
+    <select id="queryUseFenceSet" resultType="java.lang.String">
+        select distinct electronic_fence_code
+        from task_run_car_info
+        where company_id = #{companyId}
+          and electronic_fence_code in
+        <foreach collection="fenceCodeSet" item="fenceCode" index="index" separator="," open="(" close=")">
+            #{fenceCode}
+        </foreach>
+    </select>
+
+    <select id="fenceProvinceAreaCountList" resultType="io.boot.fast.dao.domain.dto.FenceAreaCountDto">
+        with electronic_fence_temp(fence_city_code, fence_area_sum, fence_count, fence_mileage_sum)
+        as (select fence_city_code,
+        sum(fence_area) as fence_area_sum,
+        count(1)           fence_count,
+        sum(mileage)    as fence_mileage_sum
+        from electronic_fence
+        where is_del = 0 and company_id = #{companyId}
+        <if test="fenceType !=null and fenceType !=''"> and fence_type = #{fenceType} </if>
+        <if test="startTime !=null and startTime !=''"> and create_time >= #{startTime} </if>
+        <if test="endTime !=null and endTime !=''"> and create_time <![CDATA[<]]> #{endTime} </if>
+        group by fence_city_code),
+        fence_parent_temp(top_area_name, fence_area_sum, fence_count, fence_mileage_sum)
+        as (select
+        <choose>
+            <when test="level == 1">
+                b.province
+            </when>
+            <when test="level == 2">
+                b.city
+            </when>
+            <otherwise>
+                b.county
+            </otherwise>
+        </choose>
+        as top_area_name, a.fence_area_sum, a.fence_count, a.fence_mileage_sum
+        from electronic_fence_temp as a
+        left join
+        <choose>
+            <when test="areaCode != null and areaCode != ''">
+                (select * from base_area where root_path like concat('%', #{areaCode}, '%'))
+            </when>
+            <otherwise>
+                base_area
+            </otherwise>
+        </choose>
+        as b
+        on a.fence_city_code = b.area_code
+        where
+        <choose>
+            <when test="level == 1">
+                b.province
+            </when>
+            <when test="level == 2">
+                b.city
+            </when>
+            <otherwise>
+                b.county
+            </otherwise>
+        </choose>
+        is not null),
+        result_temp as (select top_area_name          as area_name,
+        sum(fence_area_sum)    as fence_area_sum,
+        sum(fence_count)       as fence_area_count,
+        sum(fence_mileage_sum) as fence_mileage_sum
+        from fence_parent_temp
+        group by top_area_name)
+        select *
+        from result_temp
+    </select>
+
+    <select id="queryUseFenceCount" resultType="java.lang.Integer">
+        select count(distinct trc.electronic_fence_code)
+        from task_run_car_info as trc
+        left join electronic_fence as ef on ef.fence_code = trc.electronic_fence_code
+            <where>
+                and 1 = 1 and ef.is_del = 0
+                <if test="companyId != null">
+                    and trc.company_id = #{companyId}
+                </if>
+                <if test="fenceType != null">
+                    and ef.fence_type = #{fenceType}
+                </if>
+            </where>
+    </select>
+
+    <select id="queryEffectiveFenceSumMileage" resultType="java.math.BigDecimal">
+        select coalesce(sum(mileage), 0)
+        from electronic_fence
+        <where>
+            and is_del = 0
+            <if test="companyId != null">
+                and company_id = #{companyId}
+            </if>
+            <if test="fenceType != null">
+                and fence_type = #{fenceType}
+            </if>
+        </where>
+    </select>
+
+    <select id="queryEffectiveFenceSumArea" resultType="java.math.BigDecimal">
+        select coalesce(sum(fence_area), 0)
+        from electronic_fence
+        <where>
+            and is_del = 0
+            <if test="companyId != null">
+                and company_id = #{companyId}
+            </if>
+            <if test="fenceType != null">
+                and fence_type = #{fenceType}
+            </if>
+        </where>
+    </select>
+</mapper>

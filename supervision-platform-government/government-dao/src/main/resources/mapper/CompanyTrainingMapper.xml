@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.CompanyTrainingMapper">
+
+    <select id="aptitudeCountByCompanyId" resultType="io.boot.fast.dao.domain.vo.AptitudeCountVo">
+        SELECT COUNT
+        ( * ) countTotal,
+        COUNT ( CASE WHEN  aptitude_approval_status = '0' THEN 1 END ) approvalCount,
+        COUNT ( CASE WHEN  aptitude_approval_status = '2' THEN 1 END ) returnCount,
+        COUNT ( CASE WHEN  aptitude_approval_status = '1' THEN 1 END ) complianceCount
+        FROM
+        company_aptitude where company_id = #{companyId}
+    </select>
+
+</mapper>

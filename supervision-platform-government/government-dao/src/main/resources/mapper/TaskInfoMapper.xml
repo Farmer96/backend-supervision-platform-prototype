@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.TaskInfoMapper">
+
+    <select id="selectFenceCarStatisticsByTaskIdSet" resultType="io.boot.fast.dao.domain.entity.TaskInfo">
+        with fence_code_temp(task_id, fence_code) as (select task_id, fence_code
+                                                      from task_fence
+        where fence_code IS NOT NULL
+          and task_id in
+        <foreach collection="taskIdSet" item="taskId" index="index" separator="," open="(" close=")">
+            #{taskId}
+        </foreach>),
+                      log_temp(task_id, fence_code, car_vim, count) as (select a.task_id,
+                                                                               a.fence_code,
+                                                                               b.car_vim,
+                                                                               count(1) as count
+                                                                        from fence_code_temp as a
+                                                                                 left join task_run_car_info as b
+                                                                                           on (a.fence_code = b.electronic_fence_code and a.task_id=b.task_id)
+                                                                        group by a.task_id, a.fence_code, b.car_vim),
+                      log_car_temp(task_id, vim_count) as (select task_id, count(car_vim) as vim_count
+                                                           from log_temp
+                                                           where car_vim is not null
+                                                           group by task_id),
+                      log_fence_temp(task_id, fence_code, fence_use_flag, fence_not_use_flag) as (SELECT task_id,
+                                                                                                         fence_code,
+                                                                                                         CASE WHEN count(car_vim) > 0 THEN 1 ELSE 0 END   AS fence_use_flag,
+                                                                                                         SUM(CASE WHEN car_vim IS NULL THEN 1 ELSE 0 END) AS fence_not_use_flag
+                                                                                                  FROM log_temp
+                                                                                                  GROUP BY task_id, fence_code),
+                      log_task_temp(task_id, fence_count, fence_use_ratio) as (select task_id,
+                                                                                      count(fence_code)                             as fence_count,
+                                                                                      sum(fence_use_flag) * 100 / count(fence_code) as fence_use_ratio
+                                                                               from log_fence_temp
+                                                                               group by task_id),
+                      result_temp(id, carCount, fenceCount, fenceUsageRate) as (select task.task_id                      as id,
+                                                                                       COALESCE(car.vim_count, 0)        as carCount,
+                                                                                       COALESCE(task.fence_count, 0)     as fenceCount,
+                                                                                       COALESCE(task.fence_use_ratio, 0) as fenceUsageRate
+                                                                                from log_task_temp as task
+                                                                                         left join log_car_temp as car
+                                                                                                   on car.task_id = task.task_id)
+    select *
+    from result_temp;
+    </select>
+
+    <select id="getTaskFenceCountByTaskId" resultType="io.boot.fast.dao.domain.dto.QueryDataDto">
+        select task_id as key,count(*) as value_one
+        from public.task_fence
+        where task_id in
+        <foreach collection="taskIdSet" item="taskId" open="(" separator="," close=")">
+            #{taskId}
+        </foreach>
+        group by task_id;
+    </select>
+
+    <select id="getTaskCarCountByTaskId" resultType="io.boot.fast.dao.domain.dto.QueryDataDto">
+        select b.task_id as key, COALESCE(count(distinct a.car_vim), 0) as value_one
+        from public.task_run_car_info as a
+                 left join public.task_son as b on a.task_son_id = b.id
+        where b.task_id in
+        <foreach collection="taskIdSet" item="taskId" open="(" separator="," close=")">
+            #{taskId}
+        </foreach>
+        and a.car_vim is not null
+        group by b.task_id
+    </select>
+
+    <select id="selectSonStatusList" resultType="io.boot.fast.dao.domain.entity.TaskSon">
+        select task_son_id as id, (0 >= count(task_data_validation))::INT as task_status
+        from public.task_run_car_info
+        where task_id = #{taskId}
+        group by task_son_id
+    </select>
+
+    <select id="selectListByBusineCode" resultType="io.boot.fast.dao.domain.entity.TaskInfo">
+        select ti.*
+        from task_info ti
+        Left join task_hg_complany as thc on ti.task_code = thc.task_code
+        where thc.complany_busine_code = #{busineCode}
+    </select>
+
+</mapper>

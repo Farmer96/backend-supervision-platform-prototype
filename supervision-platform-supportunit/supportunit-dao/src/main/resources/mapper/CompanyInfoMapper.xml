@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.CompanyInfoMapper">
+
+    <resultMap id="PageListResultMap" type="io.boot.fast.dao.domain.vo.CompanyListVo">
+        <id column="id" property="id"/>
+        <result column="company_name" property="companyName"/>
+        <result column="company_type" property="companyType"/>
+        <result column="company_url" property="companyUrl"/>
+        <result column="company_score" property="companyScore"/>
+        <result column="car_number" property="carNumber"/>
+        <result column="fence_number" property="fenceNumber"/>
+        <collection property="aptitudeApprovalStatusList" column="id" select="selectAptitudeStatus"/>
+    </resultMap>
+
+    <select id="selectPageList" parameterType="io.boot.fast.dao.domain.dto.CompanyListDto"
+            resultMap="PageListResultMap">
+        select tmp.*,
+        (select count(distinct car_vim) from task_run_car_info where company_id=tmp.id) car_number,
+        (select count(*) fences from electronic_fence where company_id=tmp.id) fence_number
+        from (select distinct ci.id,ci.company_name,ci.company_type,ci.company_url,ci.company_score
+        from company_info ci left join company_aptitude ca on ci.id = ca.company_id
+        <where>
+            <if test="companyType!=null and companyType!=''">
+                and ci.company_type = #{companyType}
+            </if>
+            <if test="companyName!=null and companyName!=''">
+                and ci.company_name like concat('%',#{companyName},'%')
+            </if>
+            <if test="aptitudeStatus!=null and aptitudeStatus=='-1'">
+                and ca.id is null
+            </if>
+            <if test="aptitudeStatus!=null and aptitudeStatus!='-1'">
+                and ca.aptitude_approval_status = #{aptitudeStatus}
+            </if>
+        </where>
+        ) tmp
+    </select>
+
+    <select id="selectAptitudeStatus" resultType="java.lang.String">
+        select distinct aptitude_approval_status
+        from company_aptitude
+        where company_id = #{id}
+    </select>
+
+    <select id="getCompanyInfoByUserId" resultType="io.boot.fast.dao.domain.entity.CompanyInfo">
+        select
+            ci.*
+        from
+            company_info ci left join sys_user_company uc on ci.id = uc.company_id
+        where uc.user_id = #{userId}
+    </select>
+
+</mapper>

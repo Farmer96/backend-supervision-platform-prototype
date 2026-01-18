@@ -1,0 +1,159 @@
+server:
+  port: 7782
+logging:
+  level:
+    org.springframework.web.method.HandlerMethod: trace
+    org.springframework.web.method.support.InvocableHandlerMethod: trace
+# 数据源配置
+spring:
+  datasource:
+    type: com.alibaba.druid.pool.DruidDataSource
+    #    driverClassName: com.mysql.cj.jdbc.Driver
+    driverClassName: org.postgresql.Driver
+    druid:
+      # 主库数据源
+      # 192.168.253.128 内部测试数据库IP
+      master:
+        # url: jdbc:postgresql://120.26.227.134:5432/supervision_platform_government?characterEncoding=UTF-8&currentSchema=public&connectTimeout=60000&socketTimeout=120000
+        # url: jdbc:postgresql://113.204.205.26:5432/supervision_platform_government?characterEncoding=UTF-8&currentSchema=public&connectTimeout=60000&socketTimeout=120000
+        url: jdbc:postgresql://192.168.2.2:8432/supervision_platform_government?characterEncoding=UTF-8&currentSchema=public&connectTimeout=60000&socketTimeout=120000
+        username: postgres
+        password: 'NewStrongPass'
+      # 从库数据源
+      slave:
+        # 从数据源开关/默认关闭
+        enabled: false
+        url:
+        username:
+        password:
+      # 初始连接数
+      initialSize: 5
+      # 最小连接池数量
+      minIdle: 10
+      # 最大连接池数量
+      maxActive: 20
+      # 配置获取连接等待超时的时间
+      maxWait: 60000
+      # 配置间隔多久才进行一次检测，检测需要关闭的空闲连接，单位是毫秒
+      timeBetweenEvictionRunsMillis: 60000
+      # 配置一个连接在池中最小生存的时间，单位是毫秒
+      minEvictableIdleTimeMillis: 300000
+      # 配置一个连接在池中最大生存的时间，单位是毫秒
+      maxEvictableIdleTimeMillis: 900000
+      # 配置检测连接是否有效
+      validationQuery: SELECT 1
+      testWhileIdle: true
+      testOnBorrow: true
+      testOnReturn: false
+      webStatFilter:
+        enabled: true
+      statViewServlet:
+        enabled: true
+        # 设置白名单，不填则允许所有访问
+        allow:
+        url-pattern: /druid/*
+        # 控制台管理用户名和密码
+        login-username: howso
+        login-password: howso
+      filter:
+        stat:
+          enabled: false
+          # 慢SQL记录
+          log-slow-sql: true
+          slow-sql-millis: 2000
+          merge-sql: true
+        wall:
+          config:
+            multi-statement-allow: true
+
+  rabbitmq:
+    host: 192.168.2.2          # RabbitMQ 服务器地址
+    port: 5672               # AMQP 协议端口
+    username: ready_user          # 用户名
+    password: 123456         # 密码
+    virtual-host: ready          # 虚拟主机，默认为 /
+
+    # 生产者确认机制（确保消息发到交换机）
+    publisher-confirm-type: correlated
+    # 消息无法路由到队列时的回调
+    publisher-returns: true
+    template:
+      mandatory: true
+
+    # 消费者配置
+    listener:
+      simple:
+        acknowledge-mode: manual    # 改为手动确认
+        prefetch: 10                # 每次只处理一条消息，处理完再下一条
+        concurrency: 3              # 并发消费者
+        # --- 核心重试配置 ---
+        retry:
+          enabled: true         # 开启重试
+          max-attempts: 3        # 最大重试次数 (包括第一次调用，即重试2次)
+          initial-interval: 3000ms # 第一次重试的间隔时间 (3秒)
+          multiplier: 2.0        # 重试间隔乘数 (下一次间隔 = 上一次间隔 * 乘数)
+          max-interval: 10000ms  # 最大重试间隔 (10秒)
+          # stateless: true      # true=无状态(默认)，false=有状态(涉及事务时设为false)
+
+  jpa:
+    #    database-platform: org.hibernate.dialect.MySQL5InnoDBDialect
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    #    database: mysql
+    database: postgresql
+    show-sql: true
+    open-in-view: off
+    hibernate:
+      ddl-auto: update
+    #开启JPA批量更新
+    properties:
+      hibernate.jdbc.batch_size: 100
+      hibernate.order_inserts: true
+      hibernate.order_updates: true
+      hibernate.generate_statistics: true
+      hibernate.session.events.log: false
+  # redis 配置
+  redis:
+    # 地址
+    # host: 120.26.227.134
+    # host: 113.204.205.26
+    host: 192.168.2.2
+    # 端口，默认为5379
+    port: 5379
+    # 数据库索引
+    database: 14
+    # 密码
+    password:
+    # 连接超时时间
+    timeout: 10s
+    lettuce:
+      pool:
+        # 连接池中的最小空闲连接
+        min-idle: 0
+        # 连接池中的最大空闲连接
+        max-idle: 8
+        # 连接池的最大数据库连接数
+        max-active: 8
+        # #连接池最大阻塞等待时间（使用负值表示没有限制）
+        max-wait: -1ms
+# 文件上传配置
+file-local:
+  # 文件服务器域名
+  domain: http://113.204.205.26:7782
+  # 文件地址前缀
+  prefix: /governmentupload
+  # 文件上传目录
+  path: /data/governmentupload
+swagger:
+  # pathMapping: /government-api
+  pathMapping: /
+# 字典初始化
+project-config:
+  enum-dict-init-type: add
+# 邮件发送配置
+mail:
+  host: smtp.qq.com
+  port: 465
+  from: 监管平台<276405920@qq.com>
+  user: 276405920
+  pass: yeqrcvejmybbbhhj
+  ssl-enable: true

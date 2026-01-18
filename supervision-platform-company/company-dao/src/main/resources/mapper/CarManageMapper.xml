@@ -1,0 +1,305 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.CarManageMapper">
+
+    <select id="queryCarManageList" resultType="io.boot.fast.dao.domain.vo.QueryCarManageVo">
+        WITH combined_data AS (
+        -- 1. 采集信息
+        SELECT
+        car_vim,
+        task_data_mileage,
+        create_time,
+        task_data_validation,
+        electronic_fence_code,
+        CAST(id AS VARCHAR) as id, -- 确保 ID 类型一致，通常建议转字符串或保持原样
+        '1' as task_son_code,
+        exception_codes
+        FROM public.task_run_car_info
+
+        UNION ALL
+
+        -- 2. 完工信息
+        SELECT
+        car_vim,
+        null as task_data_mileage,
+        create_time,
+        task_data_validation,
+        null as electronic_fence_code,
+        CAST(id AS VARCHAR) as id,
+        '2' as task_son_code,
+        exception_codes -- 【修改】读取实际字段
+        FROM public.task_run_complete_info
+
+        UNION ALL
+
+        -- 3. 入库信息
+        SELECT
+        car_vim,
+        null as task_data_mileage,
+        create_time,
+        task_data_validation,
+        null as electronic_fence_code,
+        CAST(id AS VARCHAR) as id,
+        '3' as task_son_code,
+        exception_codes -- 【修改】读取实际字段
+        FROM public.task_run_save_info
+
+        UNION ALL
+
+        -- 4. 传输信息
+        SELECT
+        car_vim,
+        null as task_data_mileage,
+        create_time,
+        task_data_validation,
+        null as electronic_fence_code,
+        CAST(id AS VARCHAR) as id,
+        '4' as task_son_code,
+        exception_codes -- 【修改】读取实际字段
+        FROM public.task_run_trans_info
+
+        UNION ALL
+
+        -- 5. 使用信息
+        SELECT
+        car_vim,
+        null as task_data_mileage,
+        create_time,
+        task_data_validation,
+        null as electronic_fence_code,
+        CAST(id AS VARCHAR) as id,
+        '5' as task_son_code,
+        exception_codes -- 【修改】读取实际字段
+        FROM public.task_run_use_info
+        ),
+
+        -- 判断每条记录是否有未处理异常
+        record_error_status AS (
+        SELECT
+        cd.car_vim,
+        cd.task_data_mileage,
+        cd.create_time,
+        cd.task_data_validation,
+        cd.electronic_fence_code,
+        -- 【修改】统一异常判断逻辑
+        CASE
+        -- 如果异常码字符串为空，则无异常
+        WHEN cd.exception_codes IS NULL OR cd.exception_codes = '' THEN 0
+        -- 如果存在异常码，拆分后去 task_error_base 查找
+        WHEN EXISTS (
+        SELECT 1
+        FROM unnest(string_to_array(cd.exception_codes, ',')) as exc_code
+        LEFT JOIN task_error_base teb
+        ON teb.exception_code = TRIM(exc_code)
+        -- 关联条件：ID 和 业务子类型 (task_son_code)
+        AND teb.task_run_car_info_id = CAST(cd.id AS BIGINT) -- 注意：如果表里是bigint，这里可能需要转类型匹配
+        AND teb.task_son_code = cd.task_son_code
+        WHERE
+        -- 找不到异常记录，或者状态不是已处理(100)，视为有未处理异常
+        teb.id IS NULL
+        OR teb.process_status != '100'
+        OR teb.process_status IS NULL
+        ) THEN 1
+        ELSE 0
+        END as has_unprocessed_error
+        FROM combined_data cd
+        WHERE 1=1
+        <if test="queryCarManageDto.electronicFenceCode != null and queryCarManageDto.electronicFenceCode != ''">
+            AND cd.electronic_fence_code = #{queryCarManageDto.electronicFenceCode}
+        </if>
+        <if test="queryCarManageDto.carVim != null and queryCarManageDto.carVim != ''">
+            AND cd.car_vim LIKE CONCAT('%', #{queryCarManageDto.carVim}, '%')
+        </if>
+        <if test="queryCarManageDto.createTimeStart != null">
+            AND cd.create_time >= #{queryCarManageDto.createTimeStart}
+        </if>
+        <if test="queryCarManageDto.createTimeEnd != null">
+            AND #{queryCarManageDto.createTimeEnd} >= cd.create_time
+        </if>
+        ),
+
+        log_temp AS (
+        SELECT
+        car_vim,
+        SUM(task_data_mileage) AS collect_mileage,
+        MAX(create_time) AS create_time,
+        -- 统计有未处理异常的业务记录数
+        SUM(has_unprocessed_error) AS error_count
+        FROM record_error_status
+        GROUP BY car_vim
+        <if test="queryCarManageDto.errorStatus != null">
+            <choose>
+                <when test="queryCarManageDto.errorStatus == 0">
+                    -- 有未处理的异常
+                    HAVING SUM(has_unprocessed_error) > 0
+                </when>
+                <otherwise>
+                    -- 没有未处理的异常
+                    HAVING SUM(has_unprocessed_error) = 0
+                </otherwise>
+            </choose>
+        </if>
+        ),
+
+        result_temp AS (
+        SELECT
+        log.car_vim,
+        log.collect_mileage,
+        log.create_time,
+        log.error_count,
+        car.car_param,
+        car.collect_status,
+        car.car_type,
+        car.car_model,
+        car.regulatory_plugin,
+        car.car_hardware_config,
+        car.license_status as user_agreement,
+        -- 添加采集状态计算逻辑
+        CASE
+        WHEN log.create_time IS NOT NULL
+        AND log.create_time >= (NOW() - (#{queryCarManageDto.idleMinute} || ' minutes')::INTERVAL)
+        THEN '1'
+        ELSE '0'
+        END as work_status
+        FROM log_temp as log
+        LEFT JOIN public.car_info as car ON log.car_vim = car.car_vin
+        <where>
+            <if test="queryCarManageDto.carType != null and queryCarManageDto.carType != ''">
+                AND car.car_type LIKE CONCAT('%', #{queryCarManageDto.carType}, '%')
+            </if>
+            <if test="queryCarManageDto.collectStatus != null">
+                AND car.collect_status = #{queryCarManageDto.collectStatus}
+            </if>
+        </where>
+        )
+
+        SELECT *
+        FROM result_temp
+        WHERE 1 = 1
+        <if test="queryCarManageDto.workStatus != null and queryCarManageDto.workStatus != ''">
+            AND work_status = #{queryCarManageDto.workStatus}
+        </if>
+        ORDER BY create_time DESC, error_count DESC
+    </select>
+    <select id="queryCarStatistics" resultType="io.boot.fast.dao.domain.dto.CarStatisticsDto">
+        select a.status, count(car_vim) as carCount
+        from (select trci.car_vim,
+        CASE
+        WHEN BOOL_OR(
+        trci.task_data_validation IS NOT NULL
+        AND trci.task_data_validation != ''
+        AND (teb.process_status != '100' OR teb.process_status IS NULL)
+        ) THEN 0
+        ELSE 1
+        END AS status
+        from public.task_run_car_info trci
+        LEFT JOIN task_error_base teb ON trci.id = teb.task_run_car_info_id AND teb.task_son_code = '1'
+        where trci.car_vim is not null
+        group by trci.car_vim) as a
+        group by a.status
+    </select>
+
+    <select id="carActiveStatistics" resultType="io.boot.fast.dao.domain.vo.CarActiveStatisticsVo">
+        SELECT
+        startTime,
+        COUNT(DISTINCT car_vim) AS carCount
+        FROM (
+        SELECT car_vim, create_time, TO_CHAR(create_time, 'YYYY-MM-DD') AS startTime
+        FROM public.task_run_car_info
+        WHERE create_time >= #{queryStartTime}
+
+        UNION ALL
+
+        SELECT car_vim, create_time, TO_CHAR(create_time, 'YYYY-MM-DD') AS startTime
+        FROM public.task_run_complete_info
+        WHERE create_time >= #{queryStartTime}
+
+        UNION ALL
+
+        SELECT car_vim, create_time, TO_CHAR(create_time, 'YYYY-MM-DD') AS startTime
+        FROM public.task_run_save_info
+        WHERE create_time >= #{queryStartTime}
+
+        UNION ALL
+
+        SELECT car_vim, create_time, TO_CHAR(create_time, 'YYYY-MM-DD') AS startTime
+        FROM public.task_run_trans_info
+        WHERE create_time >= #{queryStartTime}
+
+        UNION ALL
+
+        SELECT car_vim, create_time, TO_CHAR(create_time, 'YYYY-MM-DD') AS startTime
+        FROM public.task_run_use_info
+        WHERE create_time >= #{queryStartTime}
+        ) AS combined_data
+        GROUP BY startTime
+        ORDER BY startTime;
+    </select>
+
+    <select id="carManageDetailsCollect" resultType="io.boot.fast.dao.domain.vo.CarManageDetailsVo">
+        WITH task_data AS (
+        SELECT
+        sum(task_data_size) as taskDataSize,
+        sum(task_data_mileage) as taskDataMileage
+        FROM public.task_run_car_info
+        WHERE car_vim = #{carVim}
+        AND task_code = #{taskCode}
+        <if test="electronicFenceCode != null and electronicFenceCode != ''">
+            and electronic_fence_code = #{electronicFenceCode}
+        </if>
+        ),
+        trans_data AS (
+        SELECT sum(trans_data_size) as transDataSize
+        FROM public.task_run_trans_info
+        WHERE car_vim = #{carVim}
+        AND task_code = #{taskCode}
+        ),
+        save_data AS (
+        SELECT sum(storage_data_size) as saveDataSize
+        FROM public.task_run_save_info
+        WHERE car_vim = #{carVim}
+        AND task_code = #{taskCode}
+        ),
+        process_data AS (
+        SELECT sum(complete_data_size) as processDataSize
+        FROM public.task_run_complete_info
+        WHERE car_vim = #{carVim}
+        AND task_code = #{taskCode}
+        ),
+        use_data AS (
+        SELECT sum(file_data_size) as useDataSize
+        FROM public.task_run_use_info
+        WHERE car_vim = #{carVim}
+        AND task_code = #{taskCode}
+        )
+        SELECT
+        COALESCE(td.taskDataSize, 0) as taskDataSize,
+        COALESCE(td.taskDataMileage, 0) as taskDataMileage,
+        COALESCE(tr.transDataSize, 0) as transDataSize,
+        COALESCE(sd.saveDataSize, 0) as saveDataSize,
+        COALESCE(pd.processDataSize, 0) as processDataSize,
+        COALESCE(ud.useDataSize, 0) as useDataSize
+        FROM task_data td
+        CROSS JOIN trans_data tr
+        CROSS JOIN save_data sd
+        CROSS JOIN process_data pd
+        CROSS JOIN use_data ud;
+    </select>
+
+    <select id="carManageTaskCollect" resultType="io.boot.fast.dao.domain.vo.CarManageTasksVo">
+        select b.id as taskID, b.task_name as taskName,b.task_code as taskCode,   STRING_AGG(distinct a.car_vim, ',') as carVim
+        from task_run_car_info a left join task_info b on a.task_code = b.task_code
+        where a.car_vim = #{carVim}
+
+                <if test="startTime !=null ">
+                    and a.create_time > #{startTime}
+                </if>
+                <if test="endTime !=null ">
+                    and a.create_time <![CDATA[<]]> #{endTime}
+                </if>
+        GROUP BY b.id, b.task_name, b.task_code
+    </select>
+
+</mapper>

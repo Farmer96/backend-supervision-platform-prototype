@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.ComplianceTechnologyMapper">
+
+    <select id="selectListBusinessCode" resultType="io.boot.fast.dao.domain.entity.ComplianceTechnology">
+        SELECT
+        ct.*
+        FROM
+        compliance_technology ct
+        LEFT JOIN business_technology bt ON bt.tech_code = ct.tech_code
+        WHERE ct.is_del = 0
+        <if test="businessCode!=null and businessCode!=''">
+            and bt.business_code = #{businessCode}
+        </if>
+    </select>
+
+</mapper>

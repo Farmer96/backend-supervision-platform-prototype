@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.TaskRunCarInfoMapper">
+
+    <select id="selectDashboardVehicle" resultType="io.boot.fast.dao.domain.dto.DashboardVehicleDto">
+        select a.company_id companyId,a.car_vim carVim,max(a.create_time) maxCreateTime,COUNT(b.id) errorCount
+        from task_run_car_info a
+        left join task_error_base b on a.id = b.task_run_car_info_id
+        left join task_info ti on ti.task_code = a.task_code
+        where b.process_status != '100' OR b.process_status IS NULL
+            <if test="last!=null">
+               and a.create_time >#{last}
+            </if>
+            <if test="areaCode !='' ">
+               and ti.city_code = #{areaCode}
+            </if>
+
+        group by a.company_id,a.car_vim
+    </select>
+    <select id="vehicleHeatCount" resultType="io.boot.fast.dao.domain.dto.HeateCountDto">
+        select 1 as stype, count(1) as count from (select T1.fenceCode as usefencecount from (SELECT electronic_fence_code as fenceCode FROM public.task_run_car_info a
+        left join electronic_fence b on a.electronic_fence_code = b.fence_code
+        <if test="eareCode != null and eareCode !='' ">
+            where b.fence_city_code =#{eareCode}
+        </if>
+        ) as T1
+        GROUP BY T1.fenceCode) t2
+        union
+        select  2 as stype, count(1) as count from electronic_fence
+            <if test="eareCode != null and eareCode !='' ">
+                where fence_city_code =#{eareCode}
+            </if>
+        union
+        select  3 as stype, count(1) as count from (
+            select car_vim from task_run_car_info a left join electronic_fence b on a.electronic_fence_code = b.fence_code 
+            <if test="eareCode != null and eareCode !='' ">
+                where b.fence_city_code =#{eareCode}
+            </if>
+            GROUP BY car_vim
+        ) t2
+    </select>
+    <select id="getAllSumMileage" resultType="java.lang.Integer">
+        select COALESCE(sum(task_data_mileage), 0)
+        from public.task_run_car_info
+    </select>
+    <select id="supervisionStatisticsByYear" resultType="io.boot.fast.dao.domain.dto.SupervisionStatisticsDto">
+
+        WITH year_months AS (
+        -- 1. 生成年份序列
+        SELECT TO_CHAR(month_series, 'yyyy') AS year
+        FROM generate_series(
+        #{startTime}::DATE,
+        CURRENT_DATE,
+        INTERVAL '1 year'
+        ) AS month_series
+        ),
+        all_tasks AS (
+        -- 2. 将8张表的数据合并，只查必要的字段
+        -- 采集 (SonCode: 1)
+        SELECT id, create_time, task_code, data_id, exception_codes, '1' AS task_son_code
+        FROM task_run_car_info WHERE create_time >= #{startTime}
+        UNION ALL
+        -- 完工 (SonCode: 2)
+        SELECT id, create_time, task_code, data_id, exception_codes, '2' AS task_son_code
+        FROM task_run_complete_info WHERE create_time >= #{startTime}
+        UNION ALL
+        -- 入库 (SonCode: 3)
+        SELECT id, create_time, task_code, data_id, exception_codes, '3' AS task_son_code
+        FROM task_run_save_info WHERE create_time >= #{startTime}
+        UNION ALL
+        -- 传输 (SonCode: 4)
+        SELECT id, create_time, task_code, data_id, exception_codes, '4' AS task_son_code
+        FROM task_run_trans_info WHERE create_time >= #{startTime}
+        UNION ALL
+        -- 使用 (SonCode: 5)
+        SELECT id, create_time, task_code, data_id, exception_codes, '5' AS task_son_code
+        FROM task_run_use_info WHERE create_time >= #{startTime}
+        UNION ALL
+         -- 出库 (SonCode: 6)
+        SELECT id, create_time, task_code, data_id, exception_codes, '6' AS task_son_code
+        FROM task_run_out_info WHERE create_time >= #{startTime}
+        UNION ALL
+        -- 共享 (SonCode: 7)
+        SELECT id, create_time, task_code, data_id, exception_codes, '7' AS task_son_code
+        FROM task_run_share_info WHERE create_time >= #{startTime}
+        UNION ALL
+        -- 销毁 (SonCode: 8)
+        SELECT id, create_time, task_code, data_id, exception_codes, '8' AS task_son_code
+        FROM task_run_destory_info WHERE create_time >= #{startTime}
+        ),
+        calc_data AS (
+        -- 3. 统一关联过滤和计算状态
+        SELECT
+        TO_CHAR(t.create_time, 'yyyy') AS year,
+        -- 计算总数
+        1 AS is_count,
+        -- 计算不合规数 (核心修改逻辑)
+        CASE
+        -- 如果没有异常码，直接视为合规 (0)
+        WHEN t.exception_codes IS NULL OR t.exception_codes = '' THEN 0
+        -- 如果有异常码，检查是否存在"未处理"的异常记录
+        WHEN EXISTS (
+        SELECT 1
+        FROM task_error_base teb
+        WHERE teb.task_run_car_info_id = t.data_id::bigint
+        AND teb.task_son_code = t.task_son_code
+        AND teb.is_del = 0
+        AND (teb.process_status IS NULL OR teb.process_status != '100')
+        ) THEN 1 -- 存在未处理异常，记为不合规
+        ELSE 0   -- 异常已处理，记为合规
+        END AS is_noncompliance
+        FROM all_tasks t
+        LEFT JOIN task_info ti ON t.task_code = ti.task_code
+        WHERE 1=1
+        <if test="areaCode != null and areaCode != ''">
+            AND ti.city_code = #{areaCode}
+        </if>
+        )
+        -- 4. 最终聚合
+        SELECT
+        ym.year AS item,
+        COALESCE(SUM(cd.is_count), 0) AS total,
+        COALESCE(SUM(cd.is_noncompliance), 0) AS noncompliance
+        FROM year_months ym
+        LEFT JOIN calc_data cd ON ym.year = cd.year
+        GROUP BY ym.year
+        ORDER BY ym.year;
+    </select>
+
+    <select id="selectVinByTaskSonIdAndCarType" resultType="java.lang.String">
+        select tmp.vin
+        from (select distinct car_vim vin
+              from task_run_car_info
+              where task_code = #{taskCode}
+                and car_vim is not null) tmp left join car_info ci on tmp.vin=ci.car_vin
+        <where>
+            <if test="carType!=null and carType!=''">
+                and ci.car_type=#{carType}
+            </if>
+        </where>
+    </select>
+
+    <select id="statisticsLastMonthCarCount" resultType="java.lang.Integer">
+        SELECT COUNT(DISTINCT car_vim) AS carCount
+        FROM public.task_run_car_info
+        WHERE create_time >= DATE_TRUNC('month', CURRENT_DATE - INTERVAL '1 month')
+        AND create_time  <![CDATA[ < ]]> DATE_TRUNC('month', CURRENT_DATE);
+    </select>
+
+    <select id="vehicleHeatMap" resultType="io.boot.fast.dao.domain.dto.HeatMapDto">
+        select ba.city as city,ba.county,count(distinct a.car_vim) as countNumber
+        from task_run_car_info a
+        left join electronic_fence b on a.electronic_fence_code = b.fence_code
+        left join base_area ba on b.fence_city_code = ba.area_code
+        <where>
+            <if test="areaCode!=null and areaCode!=''">
+                and ba.root_path like concat('%',#{areaCode},'%')
+            </if>
+        </where>
+        group by ba.city,ba.county
+    </select>
+
+    <select id="getCityCarPos" resultType="io.boot.fast.dao.domain.vo.QueryCityCarPos">
+        SELECT a.car_vim as carVim,a.task_coordinate as locationPos,a.create_time as time FROM public.task_run_car_info a 
+            left join electronic_fence b on a.electronic_fence_code = b.fence_code
+            left join base_area ba on b.fence_city_code = ba.area_code
+        <where>
+            <if test="areaCode !=null">
+                and b.fence_city_code in (select area_code from base_area where parent_code = #{areaCode} )
+             </if>
+        </where>
+    </select>
+
+    <select id="countMileageAndCar" resultType="Map">
+        SELECT sum(trc.task_data_mileage) as sum_task_data_mileage,
+        count(distinct (trc.company_id,trc.car_vim)) as count_car,
+        count(distinct(trc.company_id,trc.electronic_fence_code)) as count_fence
+          FROM task_run_car_info trc
+        INNER JOIN task_info ti ON ti.task_code = trc.task_code
+        <where>
+            <if test="areaCode!=null and areaCode!=''">
+                and ti.city_code =  #{areaCode}
+            </if>
+            <if test="last!=null and last!=''">
+                and trc.create_time >= #{last}
+            </if>
+        </where>
+    </select>
+
+    <select id="sumTaskDataSize" resultType="Map">
+        SELECT sum(trc.task_data_size) as sum_task_data_size
+        FROM task_run_car_info trc
+        INNER JOIN task_info ti ON ti.task_code = trc.task_code
+        <where>
+            <if test="areaCode!=null and areaCode!=''">
+                and ti.city_code =  #{areaCode}
+            </if>
+        </where>
+    </select>
+
+</mapper>

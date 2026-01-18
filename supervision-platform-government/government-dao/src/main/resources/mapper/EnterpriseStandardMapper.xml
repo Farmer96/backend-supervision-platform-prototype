@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.EnterpriseStandardMapper">
+    <select id="listWithRelation" resultType="io.boot.fast.dao.domain.entity.EnterpriseStandard">
+        SELECT
+        es.*,
+        esr.is_related,
+        esr.planned_implement_date
+        FROM enterprise_standard es
+        LEFT JOIN (
+        SELECT
+        *,
+        ROW_NUMBER() OVER (
+        PARTITION BY standard_code
+        ORDER BY planned_implement_date DESC
+        ) as rn
+        FROM enterprise_standard_relation
+        where  planned_implement_date is not null
+        ) esr ON es.standard_code = esr.standard_code AND esr.rn = 1
+        WHERE es.is_del = 0
+        AND (es.audit_status = 303 OR es.audit_stage >= 1)
+        <if test="req.standardCode != null and req.standardCode != ''">
+            AND es.standard_code LIKE CONCAT('%', #{req.standardCode}, '%')
+        </if>
+        <if test="req.standardName != null and req.standardName != ''">
+            AND es.standard_name LIKE CONCAT('%', #{req.standardName}, '%')
+        </if>
+        <if test="req.publishUnit != null and req.publishUnit != ''">
+            AND es.publish_unit LIKE CONCAT('%', #{req.publishUnit}, '%')
+        </if>
+        <if test="req.standardCategory != null">
+            AND es.standard_category = #{req.standardCategory}
+        </if>
+        <if test="req.auditStage != null">
+            AND es.audit_stage = #{req.auditStage}
+        </if>
+        <if test="req.reportTimeStart != null">
+            AND es.report_time >= #{req.reportTimeStart}
+        </if>
+        <if test="req.reportTimeEnd != null">
+            AND es.report_time &lt;= #{req.reportTimeEnd}
+        </if>
+        <if test="req.auditTimeStart != null">
+            AND es.audit_time >= #{req.auditTimeStart}
+        </if>
+        <if test="req.auditTimeEnd != null">
+            AND es.audit_time &lt; = #{req.auditTimeEnd}
+        </if>
+        <if test="req.isRelated != null">
+            AND esr.is_related = #{req.isRelated}
+        </if>
+        ORDER BY es.create_time DESC
+    </select>
+
+</mapper>

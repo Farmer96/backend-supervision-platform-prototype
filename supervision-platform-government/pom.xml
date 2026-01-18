@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>io.boot</groupId>
+        <artifactId>supervision-platform</artifactId>
+        <version>0.0.1.SNAPSHORT</version>
+    </parent>
+
+    <artifactId>supervision-platform-government</artifactId>
+    <packaging>pom</packaging>
+
+    <description>
+        政府端
+    </description>
+
+    <modules>
+        <module>government-dao</module>
+        <module>government-services</module>
+        <module>government-web</module>
+        <module>government-framework</module>
+        <module>government-infra</module>
+    </modules>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- 核心模块-->
+            <dependency>
+                <groupId>io.boot</groupId>
+                <artifactId>government-framework</artifactId>
+                <version>${boot.core.version}</version>
+            </dependency>
+
+            <!--业务模块-->
+            <dependency>
+                <groupId>io.boot</groupId>
+                <artifactId>government-services</artifactId>
+                <version>${boot.core.version}</version>
+            </dependency>
+
+            <!--业务逻辑模块-->
+            <dependency>
+                <groupId>io.boot</groupId>
+                <artifactId>government-infra</artifactId>
+                <version>${boot.core.version}</version>
+            </dependency>
+
+            <!--dao模块-->
+            <dependency>
+                <groupId>io.boot</groupId>
+                <artifactId>government-dao</artifactId>
+                <version>${boot.core.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+</project>

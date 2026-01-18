@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.EnterpriseStandardMapper">
+    <select id="selectListWithLatestDate" resultType="io.boot.fast.dao.domain.entity.EnterpriseStandard">
+        SELECT
+        t.*,
+        t.planned_implement_date
+        FROM (
+        SELECT
+        es.*,
+        MAX(esr.planned_implement_date) as planned_implement_date
+        FROM enterprise_standard es
+        LEFT JOIN enterprise_standard_relation esr
+        ON es.standard_code = esr.standard_code
+        <where>
+            ${ew.sqlSegment}
+        </where>
+        GROUP BY es.id
+        ) t
+        ORDER BY t.audit_status ASC, t.report_time DESC, t.audit_time DESC
+    </select>
+</mapper>

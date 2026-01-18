@@ -1,0 +1,2105 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.TaskRunCarInfoMapper">
+
+    <select id="provinceStatistics" resultType="io.boot.fast.dao.domain.dto.TaskRunCarInfoCityStatisticsDto"
+            parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam">
+        select ba.province as city, count(distinct a.car_vim) as countCars, COALESCE(sum(a.task_data_mileage),0) as
+        sumMileage
+        from task_run_car_info a
+        left join electronic_fence b on a.electronic_fence_code = b.fence_code
+        left join base_area ba on b.fence_city_code = ba.area_code
+        <where>
+            <if test="startDate!=null">
+                and b.create_time>#{startDate}
+            </if>
+            <if test="endDate!=null">
+                and b.create_time <![CDATA[<]]> #{endDate}
+            </if>
+        </where>
+        group by ba.province
+    </select>
+
+    <select id="cityStatistics" resultType="io.boot.fast.dao.domain.dto.TaskRunCarInfoCityStatisticsDto"
+            parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam">
+        select ba.area_code as city, ba.area_name as county,count(distinct a.car_vim) as countCars,
+        COALESCE(sum(a.task_data_mileage),0) as sumMileage
+        from task_run_car_info a
+        left join electronic_fence b on a.electronic_fence_code = b.fence_code
+        left join base_area ba on b.fence_city_code = ba.area_code
+        <where>
+            <if test="areaCode !=null and areaCode != '' and level != 3">
+                and b.fence_city_code in (select area_code from base_area where root_path like concat('%', #{areaCode}, '%') )
+            </if>
+            <if test="areaCode !=null and areaCode != '' and level == 3">
+                and b.fence_city_code = #{areaCode}
+            </if>
+            <if test="startDate != null">
+                and a.create_time > #{startDate}
+            </if>
+            <if test="endDate != null">
+                and a.create_time <![CDATA[<]]> #{endDate}
+            </if>
+        </where>
+        group by ba.area_name,ba.area_code
+    </select>
+
+    <select id="getCityCarPos" resultType="io.boot.fast.dao.domain.vo.QueryCityCarPos"
+            parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam">
+        SELECT a.car_vim as carVim,a.task_coordinate as locationPos,a.create_time as time FROM public.task_run_car_info
+        a
+        left join electronic_fence b on a.electronic_fence_code = b.fence_code
+        left join base_area ba on b.fence_city_code = ba.area_code
+        <where>
+            <if test="areaCode !=null">
+                and b.fence_city_code in (select area_code from base_area where root_path like concat('%',#{areaCode},'%') )
+            </if>
+            <if test="startDate!=null">
+                and a.create_time > #{startDate}
+            </if>
+            <if test="endDate!=null and endDate != ''">
+                and a.create_time <![CDATA[<]]> #{endDate}
+            </if>
+        </where>
+    </select>
+
+    <select id="carFenceStatistics" resultType="io.boot.fast.dao.domain.dto.TaskRunCarInfoStatisticsDto"
+            parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam">
+        WITH combined_data AS (
+        -- 采集业务
+        SELECT
+        ID,
+        '1' AS task_son_code,
+        car_vim,
+        task_data_mileage,
+        create_time,
+        task_data_validation,
+        electronic_fence_code,
+        task_code,
+        'task_run_car_info' AS source_table,
+        exception_codes
+        FROM PUBLIC.task_run_car_info
+
+        UNION ALL
+
+        -- 处理业务
+        SELECT
+        ID,
+        '2' AS task_son_code,
+        car_vim,
+        NULL AS task_data_mileage,
+        create_time,
+        task_data_validation,
+        NULL AS electronic_fence_code,
+        NULL AS task_code,
+        'task_run_complete_info' AS source_table,
+        NULL AS exception_codes
+        FROM PUBLIC.task_run_complete_info
+
+        UNION ALL
+
+        -- 存储业务
+        SELECT
+        ID,
+        '3' AS task_son_code,
+        car_vim,
+        NULL AS task_data_mileage,
+        create_time,
+        task_data_validation,
+        NULL AS electronic_fence_code,
+        NULL AS task_code,
+        'task_run_save_info' AS source_table,
+        NULL AS exception_codes
+        FROM PUBLIC.task_run_save_info
+
+        UNION ALL
+
+        -- 传输业务
+        SELECT
+        ID,
+        '4' AS task_son_code,
+        car_vim,
+        NULL AS task_data_mileage,
+        create_time,
+        task_data_validation,
+        NULL AS electronic_fence_code,
+        NULL AS task_code,
+        'task_run_trans_info' AS source_table,
+        NULL AS exception_codes
+        FROM PUBLIC.task_run_trans_info
+
+        UNION ALL
+
+        -- 使用业务
+        SELECT
+        ID,
+        '5' AS task_son_code,
+        car_vim,
+        NULL AS task_data_mileage,
+        create_time,
+        task_data_validation,
+        NULL AS electronic_fence_code,
+        NULL AS task_code,
+        'task_run_use_info' AS source_table,
+        NULL AS exception_codes
+        FROM PUBLIC.task_run_use_info
+        ),
+        -- 先判断每条记录是否有未处理的异常
+        record_with_error_status AS (
+        SELECT
+        a.id,
+        a.task_son_code,
+        a.car_vim,
+        a.task_data_mileage,
+        a.create_time,
+        a.task_data_validation,
+        a.electronic_fence_code,
+        a.task_code,
+        a.source_table,
+        -- 判断该条记录是否有未处理的异常
+        CASE
+        -- 采集业务：根据exception_codes判断
+        WHEN a.task_son_code = '1' THEN
+        CASE
+        WHEN a.exception_codes IS NULL OR a.exception_codes = '' THEN 0
+        WHEN EXISTS (
+        SELECT 1
+        FROM unnest(string_to_array(a.exception_codes, ',')) as exc_code
+        LEFT JOIN task_error_base c
+        ON c.exception_code = TRIM(exc_code)
+        AND c.task_run_car_info_id = a.id
+        AND c.task_son_code = '1'
+        WHERE c.id IS NULL
+        OR c.process_status != '100'
+        OR c.process_status IS NULL
+        ) THEN 1
+        ELSE 0
+        END
+        -- 其他业务：根据task_error_base判断
+        WHEN EXISTS (
+        SELECT 1
+        FROM task_error_base c
+        WHERE c.task_run_car_info_id = a.id
+        AND c.task_son_code = a.task_son_code
+        AND (c.process_status != '100' OR c.process_status IS NULL)
+        ) THEN 1
+        ELSE 0
+        END as has_unprocessed_error
+        FROM combined_data a
+        )
+        SELECT
+        a.car_vim as vin,
+        SUM(a.task_data_mileage) as sumMileage,
+        MAX(a.create_time) as createTime,
+        -- 统计有未处理异常的记录数量
+        SUM(a.has_unprocessed_error) as errorCount,
+        COUNT(distinct b.id) as fenceCount,
+        MAX(a.task_code) as taskCode
+        FROM record_with_error_status a
+        LEFT JOIN electronic_fence b ON a.electronic_fence_code = b.fence_code
+        <where>
+            <if test="areaCode != null and areaCode != ''">
+                AND b.fence_city_code IN (SELECT area_code FROM base_area WHERE root_path like concat('%', #{areaCode}, '%'))
+            </if>
+        </where>
+        GROUP BY a.car_vim
+        ORDER BY errorCount DESC
+    </select>
+
+    <select id="listSupervisionEx" resultType="io.boot.fast.dao.domain.dto.TaskRunCarInfoDto">
+        SELECT a.*,b.task_name as taskName FROM task_run_car_info a
+        left join task_info b on a.task_id = b.id
+        <where>
+            <if test="startTime != null">
+                and a.create_time >= #{start}
+            </if>
+            <if test="endTime != null">
+                and #{end} >= a.create_time
+            </if>
+            <if test="vin!=null and vin!=''">
+                and a.car_vim=#{vin}
+            </if>
+            <if test="executeStatus!=null and executeStatus!='' and executeStatus==1">
+                and a.task_data_validation is null or a.task_data_validation = <![CDATA['']]>
+            </if>
+            <if test="executeStatus!=null and executeStatus!='' and executeStatus==0">
+                and a.task_data_validation is not null or a.task_data_validation != <![CDATA['']]>
+            </if>
+        </where>
+    </select>
+
+    <select id="listSupervision" resultType="io.boot.fast.dao.domain.dto.ListSupervisionDto"
+            parameterType="io.boot.fast.dao.domain.dto.SupervisionListParam">
+        select ts.id, ti.city_code area_code, ti.task_name, ti.task_start_time, ti.task_cycle, ts.task_code, tmp.*
+        from (select task_son_id,
+        count(task_data_validation) error_count,
+        min(task_data_validation) error_code,
+        min(car_vim) car_vim
+        from task_run_car_info
+        <where>
+            <if test="vin!=null and vin!=''">
+                and car_vim=#{vin}
+            </if>
+        </where>
+        group by task_son_id) tmp
+        left join task_son ts on tmp.task_son_id = ts.id
+        left join task_info ti on ti.id = ts.task_id
+        left join base_area ba on ti.city_code=ba.area_code
+        <where>
+            <if test="areaCode!=null and areaCode!=''">
+                and ba.root_path like concat('%',#{areaCode},'%')
+            </if>
+            <if test="businessType!=null and businessType!=''">
+                and ts.task_code=#{businessType}
+            </if>
+            <if test="vin!=null and vin!=''">
+                and tmp.car_vim=#{vin}
+            </if>
+            <if test="executeStatus!=null and executeStatus!='' and executeStatus==1">
+                and tmp.error_count=0
+            </if>
+            <if test="executeStatus!=null and executeStatus!='' and executeStatus==0">
+                and tmp.error_count>0
+            </if>
+            <if test="startTime!=null">
+                and ti.task_start_time>#{startTime}
+            </if>
+            <if test="endTime!=null">
+                and ti.task_start_time <![CDATA[<]]> #{endTime}
+            </if>
+        </where>
+    </select>
+
+    <select id="selectVinByTaskSonIdAndCarType" resultType="java.lang.String">
+        select tmp.vin
+        from (select distinct car_vim vin
+        from task_run_car_info
+        where task_code = #{taskCode}
+        and car_vim is not null) tmp left join car_info ci on tmp.vin=ci.car_vin
+        <where>
+            <if test="carType!=null and carType!=''">
+                and ci.car_type=#{carType}
+            </if>
+        </where>
+    </select>
+    <select id="carBusinessStatistics" parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam"
+            resultType="io.boot.fast.dao.domain.dto.CarBusinessDto">
+        select count(distinct a.car_vim) as cars,
+        count(distinct case when a.task_data_validation is not null then a.car_vim end) as noncompliance,
+        COALESCE(sum(a.task_data_mileage),0) as mileage,
+        COALESCE(sum(a.task_data_size),0) as dataSize
+        from task_run_car_info a
+        left join electronic_fence b on a.electronic_fence_code = b.fence_code
+        <where>
+            <if test="childrenAreaCodes!=null and !childrenAreaCodes.isEmpty()">
+                and b.fence_city_code in
+                <foreach collection="childrenAreaCodes" item="code" open="(" close=")" separator=",">
+                    #{code}
+                </foreach>
+            </if>
+            <if test="startDate!=null">
+                and a.create_time>#{startDate}
+            </if>
+            <if test="endDate!=null">
+                and a.create_time <![CDATA[<]]> #{endDate}
+            </if>
+        </where>
+    </select>
+    <select id="GetAllSonTaskDataExGroupBy" parameterType="io.boot.fast.dao.domain.dto.SupervisionListParam"
+            resultType="io.boot.fast.dao.domain.dto.ListSupervisionGroupByDto">
+        SELECT
+        COALESCE(a.taskCode, '无任务采集') AS taskCode,
+        b.task_name AS taskName,
+        b.status as status,
+        b.city_code  AS areaCode,
+        b.city_name AS areaName,
+        a.task_start_time,
+        a.carVim,
+        a.businessTypeText,
+        a.businessType,
+        a.taskStatus,
+        a.totalUseTime,
+        a.taskDataSize,
+        a.recordCount,
+        a.handleErrorCount
+        FROM (
+        SELECT
+        COALESCE(a.taskCode, '无任务采集') AS taskCode,
+        MIN(TO_CHAR(a.task_start_time, 'YYYY-MM-DD HH24:MI:SS')::timestamp) as task_start_time,
+        STRING_AGG(DISTINCT a.carVim, ',') AS carVim,
+        STRING_AGG(DISTINCT a.businessTypeText, ',') AS businessTypeText,
+        STRING_AGG(DISTINCT a.businessType, ',') AS businessType,
+        CASE
+        WHEN bool_or(a.taskStatus = '异常') THEN '异常'
+        WHEN bool_or(a.taskStatus = '异常已处理') THEN '异常已处理'
+        ELSE '正常'
+        END AS taskStatus,
+        SUM(CAST(a.useTimesec AS NUMERIC)) AS totalUseTime,
+        SUM(a.task_data_size) as taskDataSize,
+        -- 修复：计算异常总数（包括异常和异常已处理）
+        SUM(CASE WHEN a.taskStatus = '异常' THEN 1 ELSE 0 END) as handleErrorCount,
+        -- 修复：使用COUNT(DISTINCT)避免重复
+        COUNT(DISTINCT a.id || '-' || a.businessType) AS recordCount
+        FROM (
+        -- 1. 采集业务（修复：移除多余的LEFT JOIN）
+        SELECT
+        a.id,
+        a.car_vim AS carVim,
+        '1' AS businessType,
+        '采集' AS businessTypeText,
+        a.create_time AS task_start_time,
+        CAST(a.task_data_duration AS TEXT) AS useTimesec,
+        0 AS errorcount,
+        a.task_data_validation AS errorCode,
+        a.error_type_text AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.task_data_size,
+        a.task_data_file_type as eventType,
+        CASE
+        WHEN a.exception_codes IS NULL OR a.exception_codes = '' THEN '正常'
+        ELSE
+        CASE
+        WHEN NOT EXISTS (
+        SELECT 1
+        FROM unnest(string_to_array(a.exception_codes, ',')) as exc_code
+        LEFT JOIN task_error_base b
+        ON b.exception_code = TRIM(exc_code)
+        AND b.task_run_car_info_id = a.id
+        AND b.task_son_code = '1'
+        WHERE b.id IS NULL
+        OR b.process_status != '100'
+        OR b.process_status IS NULL
+        ) THEN '异常已处理'
+        ELSE '异常'
+        END
+        END as taskStatus
+        FROM public.task_run_car_info a
+        -- 注意：这里移除了 LEFT JOIN task_error_base，因为已经在子查询中处理了
+
+        UNION ALL
+
+        -- 2. 处理业务
+        SELECT
+        a.id,
+        a.car_vim AS carVim,
+        '2' AS businessType,
+        '处理' AS businessTypeText,
+        a.create_time AS task_start_time,
+        a.complete_tile_long AS useTimesec,
+        0 AS errorcount,
+        a.task_data_validation AS errorCode,
+        NULL AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.complete_data_size as task_data_size,
+        a.complete_file_type as eventType,
+        CASE
+        WHEN NOT EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id AND task_son_code = '2'
+        ) THEN '正常'
+        WHEN EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id
+        AND task_son_code = '2'
+        AND (process_status != '100' OR process_status IS NULL)
+        ) THEN '异常'
+        ELSE '异常已处理'
+        END AS taskStatus
+        FROM task_run_complete_info a
+
+        UNION ALL
+
+        -- 3. 存储业务
+        SELECT
+        a.id,
+        a.car_vim AS carVim,
+        '3' AS businessType,
+        '存储' AS businessTypeText,
+        a.create_time AS task_start_time,
+        '0.0' AS useTimesec,
+        0 AS errorcount,
+        a.task_data_validation AS errorCode,
+        NULL AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.storage_data_size as task_data_size,
+        a.storage_file_type as eventType,
+        CASE
+        WHEN NOT EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id AND task_son_code = '3'
+        ) THEN '正常'
+        WHEN EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id
+        AND task_son_code = '3'
+        AND (process_status != '100' OR process_status IS NULL)
+        ) THEN '异常'
+        ELSE '异常已处理'
+        END AS taskStatus
+        FROM task_run_save_info a
+
+        UNION ALL
+
+        -- 4. 传输业务
+        SELECT
+        a.id,
+        a.car_vim AS carVim,
+        '4' AS businessType,
+        '传输' AS businessTypeText,
+        a.create_time AS task_start_time,
+        CAST(a.trans_time_long AS TEXT) AS useTimesec,
+        0 AS errorcount,
+        a.task_data_validation AS errorCode,
+        NULL AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.trans_data_size as task_data_size,
+        a.trans_file_type as eventType,
+        CASE
+        WHEN NOT EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id AND task_son_code = '4'
+        ) THEN '正常'
+        WHEN EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id
+        AND task_son_code = '4'
+        AND (process_status != '100' OR process_status IS NULL)
+        ) THEN '异常'
+        ELSE '异常已处理'
+        END AS taskStatus
+        FROM task_run_trans_info a
+
+        UNION ALL
+
+        -- 5. 使用业务
+        SELECT
+        a.id,
+        a.car_vim AS carVim,
+        '5' AS businessType,
+        '使用' AS businessTypeText,
+        a.create_time AS task_start_time,
+        '0.0' AS useTimesec,
+        0 AS errorcount,
+        a.task_data_validation AS errorCode,
+        NULL AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.file_data_size as task_data_size,
+        a.file_type as eventType,
+        CASE
+        WHEN NOT EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id AND task_son_code = '5'
+        ) THEN '正常'
+        WHEN EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id
+        AND task_son_code = '5'
+        AND (process_status != '100' OR process_status IS NULL)
+        ) THEN '异常'
+        ELSE '异常已处理'
+        END AS taskStatus
+        FROM task_run_use_info a
+
+        UNION ALL
+
+        -- 6. 共享业务
+        SELECT
+        a.id,
+        '' AS carVim,
+        '6' AS businessType,
+        '共享' AS businessTypeText,
+        a.create_time AS task_start_time,
+        '0.0' AS useTimesec,
+        0 AS errorcount,
+        a.task_data_validation AS errorCode,
+        NULL AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.share_data_size as task_data_size,
+        a.share_file_type as eventType,
+        CASE
+        WHEN NOT EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id AND task_son_code = '6'
+        ) THEN '正常'
+        WHEN EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id
+        AND task_son_code = '6'
+        AND (process_status != '100' OR process_status IS NULL)
+        ) THEN '异常'
+        ELSE '异常已处理'
+        END AS taskStatus
+        FROM task_run_share_info a
+
+        UNION ALL
+
+        -- 7. 出境业务
+        SELECT
+        a.id,
+        '' AS carVim,
+        '7' AS businessType,
+        '出境' AS businessTypeText,
+        a.create_time AS task_start_time,
+        '0.0' AS useTimesec,
+        0 AS errorcount,
+        a.task_data_validation AS errorCode,
+        NULL AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.out_data_size as task_data_size,
+        a.out_file_type as eventType,
+        CASE
+        WHEN NOT EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id AND task_son_code = '7'
+        ) THEN '正常'
+        WHEN EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id
+        AND task_son_code = '7'
+        AND (process_status != '100' OR process_status IS NULL)
+        ) THEN '异常'
+        ELSE '异常已处理'
+        END AS taskStatus
+        FROM task_run_out_info a
+
+        UNION ALL
+
+        -- 8. 销毁业务
+        SELECT
+        a.id,
+        '' AS carVim,
+        '8' AS businessType,
+        '销毁' AS businessTypeText,
+        a.create_time AS task_start_time,
+        '0.0' AS useTimesec,
+        0 AS errorcount,
+        a.task_data_validation AS errorCode,
+        NULL AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.destory_data_size as task_data_size,
+        a.destory_file_type as eventType,
+        CASE
+        WHEN NOT EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id AND task_son_code = '8'
+        ) THEN '正常'
+        WHEN EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id
+        AND task_son_code = '8'
+        AND (process_status != '100' OR process_status IS NULL)
+        ) THEN '异常'
+        ELSE '异常已处理'
+        END AS taskStatus
+        FROM task_run_destory_info a
+
+        ) a
+        WHERE 1=1
+        <if test="start != null">
+            AND TO_CHAR(a.task_start_time, 'YYYY-MM-DD HH24:MI:SS') >= TO_CHAR(#{start}, 'YYYY-MM-DD HH24:MI:SS')
+        </if>
+        <if test="end != null">
+            AND TO_CHAR(a.task_start_time, 'YYYY-MM-DD HH24:MI:SS') <![CDATA[<=]]> TO_CHAR(#{end}, 'YYYY-MM-DD HH24:MI:SS')
+        </if>
+        <if test="businessType != null and !businessType.isEmpty()">
+            AND a.businessType like CONCAT('%',#{businessType},'%')
+        </if>
+        <if test="vin != null and vin != ''">
+            AND a.carVim like CONCAT ('%', #{vin}, '%')
+        </if>
+        GROUP BY COALESCE(a.taskCode, '无任务采集')
+        ) a
+        LEFT JOIN task_info b ON CASE
+        WHEN a.taskCode = '未知任务' THEN NULL
+        ELSE a.taskCode
+        END = b.task_code
+        WHERE 1 = 1
+        <if test="status != null and status > 0 ">
+            AND (b.status = #{status})
+        </if>
+        <if test="areaCode != null and areaCode != '' ">
+            AND (b.city_code IN (SELECT area_code FROM base_area WHERE root_path LIKE CONCAT('%',#{areaCode},'%') ))
+        </if>
+        <if test="taskStatus != null and taskStatus != ''">
+            AND a.taskStatus = #{taskStatus}
+        </if>
+        ORDER BY a.task_start_time DESC
+    </select>
+
+    <select id="GetAllSonTaskDataEx" parameterType="io.boot.fast.dao.domain.dto.SupervisionListParam"
+            resultType="io.boot.fast.dao.domain.dto.ListSupervisionDto">
+        SELECT
+        a.*,
+        b.task_name AS taskName,
+        b.status as status,
+        b.city_name AS areaName,
+        b.city_code AS areaCode
+        FROM
+        (
+        -- 1. 采集业务（修复：使用exception_codes判断状态）
+        SELECT
+        a.id,
+        a.car_vim AS carVim,
+        '1' AS businessType,
+        '采集' AS businessTypeText,
+        a.create_time AS task_start_time,
+        CAST(a.task_data_duration AS TEXT) AS useTimesec,
+        0 AS errorcount,
+        a.error_type_code AS errorCode,
+        a.task_data_validation AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.task_data_file_type as eventType,
+        CASE
+        WHEN a.exception_codes IS NULL OR a.exception_codes = '' THEN '正常'
+        ELSE
+        CASE
+        WHEN NOT EXISTS (
+        SELECT 1
+        FROM unnest(string_to_array(a.exception_codes, ',')) as exc_code
+        LEFT JOIN task_error_base b
+        ON b.exception_code = TRIM(exc_code)
+        AND b.task_run_car_info_id = a.id
+        AND b.task_son_code = '1'
+        WHERE b.id IS NULL
+        OR b.process_status != '100'
+        OR b.process_status IS NULL
+        ) THEN '异常已处理'
+        ELSE '异常'
+        END
+        END as taskStatus
+        FROM public.task_run_car_info a
+        -- 注意：这里移除了LEFT JOIN，因为状态判断已经在CASE中完成
+
+        UNION ALL
+
+        -- 2. 处理业务（保持原逻辑）
+        SELECT
+        a.id,
+        a.car_vim AS carVim,
+        '2' AS businessType,
+        '处理' AS businessTypeText,
+        a.create_time AS task_start_time,
+        a.complete_tile_long AS useTimesec,
+        0 AS errorcount,
+        a.error_type_code AS errorCode,
+        a.task_data_validation AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.complete_file_type as eventType,
+        -- 修复：使用EXISTS判断，避免一对多关联问题
+        CASE
+        WHEN NOT EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id AND task_son_code = '2'
+        ) THEN '正常'
+        WHEN EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id
+        AND task_son_code = '2'
+        AND (process_status != '100' OR process_status IS NULL)
+        ) THEN '异常'
+        ELSE '异常已处理'
+        END AS taskStatus
+        FROM task_run_complete_info a
+
+        UNION ALL
+
+        -- 3. 存储业务
+        SELECT
+        a.id,
+        a.car_vim AS carVim,
+        '3' AS businessType,
+        '存储' AS businessTypeText,
+        a.create_time AS task_start_time,
+        '0.0' AS useTimesec,
+        0 AS errorcount,
+        a.error_type_code AS errorCode,
+        a.task_data_validation AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.storage_file_type as eventType,
+        CASE
+        WHEN NOT EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id AND task_son_code = '3'
+        ) THEN '正常'
+        WHEN EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id
+        AND task_son_code = '3'
+        AND (process_status != '100' OR process_status IS NULL)
+        ) THEN '异常'
+        ELSE '异常已处理'
+        END AS taskStatus
+        FROM task_run_save_info a
+
+        UNION ALL
+
+        -- 4. 传输业务
+        SELECT
+        a.id,
+        a.car_vim AS carVim,
+        '4' AS businessType,
+        '传输' AS businessTypeText,
+        a.create_time AS task_start_time,
+        CAST(a.trans_time_long AS TEXT) AS useTimesec,
+        0 AS errorcount,
+        a.error_type_code AS errorCode,
+        a.task_data_validation AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.trans_file_type as eventType,
+        CASE
+        WHEN NOT EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id AND task_son_code = '4'
+        ) THEN '正常'
+        WHEN EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id
+        AND task_son_code = '4'
+        AND (process_status != '100' OR process_status IS NULL)
+        ) THEN '异常'
+        ELSE '异常已处理'
+        END AS taskStatus
+        FROM task_run_trans_info a
+
+        UNION ALL
+
+        -- 5. 使用业务
+        SELECT
+        a.id,
+        a.car_vim AS carVim,
+        '5' AS businessType,
+        '使用' AS businessTypeText,
+        a.create_time AS task_start_time,
+        '0.0' AS useTimesec,
+        0 AS errorcount,
+        a.error_type_code AS errorCode,
+        a.task_data_validation AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.file_type as eventType,
+        CASE
+        WHEN NOT EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id AND task_son_code = '5'
+        ) THEN '正常'
+        WHEN EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id
+        AND task_son_code = '5'
+        AND (process_status != '100' OR process_status IS NULL)
+        ) THEN '异常'
+        ELSE '异常已处理'
+        END AS taskStatus
+        FROM task_run_use_info a
+
+        UNION ALL
+
+        -- 6. 共享业务
+        SELECT
+        a.id,
+        '' AS carVim,
+        '6' AS businessType,
+        '共享' AS businessTypeText,
+        a.create_time AS task_start_time,
+        '0.0' AS useTimesec,
+        0 AS errorcount,
+        a.error_type_code AS errorCode,
+        a.task_data_validation AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.share_file_type as eventType,
+        CASE
+        WHEN NOT EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id AND task_son_code = '6'
+        ) THEN '正常'
+        WHEN EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id
+        AND task_son_code = '6'
+        AND (process_status != '100' OR process_status IS NULL)
+        ) THEN '异常'
+        ELSE '异常已处理'
+        END AS taskStatus
+        FROM task_run_share_info a
+
+        UNION ALL
+
+        -- 7. 出境业务
+        SELECT
+        a.id,
+        '' AS carVim,
+        '7' AS businessType,
+        '出境' AS businessTypeText,
+        a.create_time AS task_start_time,
+        '0.0' AS useTimesec,
+        0 AS errorcount,
+        a.error_type_code AS errorCode,
+        a.task_data_validation AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.out_file_type as eventType,
+        CASE
+        WHEN NOT EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id AND task_son_code = '7'
+        ) THEN '正常'
+        WHEN EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id
+        AND task_son_code = '7'
+        AND (process_status != '100' OR process_status IS NULL)
+        ) THEN '异常'
+        ELSE '异常已处理'
+        END AS taskStatus
+        FROM task_run_out_info a
+
+        UNION ALL
+
+        -- 8. 销毁业务
+        SELECT
+        a.id,
+        '' AS carVim,
+        '8' AS businessType,
+        '销毁' AS businessTypeText,
+        a.create_time AS task_start_time,
+        '0.0' AS useTimesec,
+        0 AS errorcount,
+        a.error_type_code AS errorCode,
+        a.task_data_validation AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.destory_file_type as eventType,
+        CASE
+        WHEN NOT EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id AND task_son_code = '8'
+        ) THEN '正常'
+        WHEN EXISTS (
+        SELECT 1 FROM task_error_base
+        WHERE task_run_car_info_id = a.id
+        AND task_son_code = '8'
+        AND (process_status != '100' OR process_status IS NULL)
+        ) THEN '异常'
+        ELSE '异常已处理'
+        END AS taskStatus
+        FROM task_run_destory_info a
+        ) a
+        LEFT JOIN task_info b ON a.taskCode = b.task_code
+        WHERE 1 = 1
+        <if test="startTime != null">
+            AND a.task_start_time >= #{startTime}
+        </if>
+        <if test="endTime != null">
+            AND a.task_start_time <![CDATA[<=]]> #{endTime}
+        </if>
+        <if test="businessType != null and !businessType.isEmpty()">
+            AND a.businessType = #{businessType}
+        </if>
+        <if test="vin != null and vin != ''">
+            AND a.carVim = #{vin}
+        </if>
+        <if test="executeStatus != null and executeStatus != '' and executeStatus == 1">
+            AND (a.errorCode IS NULL OR a.errorCode = <![CDATA['']]>)
+        </if>
+        <if test="executeStatus != null and executeStatus != '' and executeStatus == 0">
+            AND (a.errorCode IS NOT NULL OR a.errorCode != <![CDATA['']]>)
+        </if>
+        <if test="areaCode != null and areaCode != '' ">
+            AND b.city_code IN (SELECT area_code FROM base_area WHERE root_path LIKE CONCAT('%',#{areaCode},'%') )
+        </if>
+        <if test="status != null and status > 0 ">
+            AND b.status = #{status}
+        </if>
+        <if test="taskStatus != null and taskStatus != ''">
+            AND a.taskStatus = #{taskStatus}
+        </if>
+        <if test="eventType != null and eventType != ''">
+            AND a.eventType like CONCAT ('%', #{eventType}, '%')
+        </if>
+        <if test="taskCode != null and taskCode != ''">
+            AND a.taskCode = #{taskCode}
+        </if>
+        <if test="errorText != null and errorText != ''">
+            AND a.errorCode like CONCAT ('%', #{errorText}, '%')
+        </if>
+        ORDER BY a.task_start_time DESC
+    </select>
+
+    <select id="getCarVimByTaskCode" resultType="java.util.HashMap">
+        SELECT
+        carVim,
+        COUNT(*) AS totalCount,
+        SUM(CASE WHEN taskStatus = '正常' THEN 1 ELSE 0 END) AS normalCount,
+        SUM(CASE WHEN taskStatus = '异常' THEN 1 ELSE 0 END) AS errorCount,
+        SUM(CASE WHEN taskStatus = '异常已处理' THEN 1 ELSE 0 END) AS handledErrorCount
+        FROM (
+        -- 采集业务
+        SELECT
+        a.id,
+        a.car_vim AS carVim,
+        '1' AS businessType,
+        '采集' AS businessTypeText,
+        a.create_time AS task_start_time,
+        CAST(a.task_data_duration AS TEXT) AS useTimesec,
+        0 AS errorcount,
+        a.task_data_validation AS errorCode,
+        a.error_type_text AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.task_data_file_type as eventType,
+        CASE
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END AS taskStatus
+        FROM
+        public.task_run_car_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id AND b.task_son_code = '1'
+
+        UNION ALL
+
+        -- 处理业务
+        SELECT
+        a.id,
+        a.car_vim AS carVim,
+        '2' AS businessType,
+        '处理' AS businessTypeText,
+        a.create_time AS task_start_time,
+        a.complete_tile_long AS useTimesec,
+        0 AS errorcount,
+        a.task_data_validation AS errorCode,
+        NULL AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.complete_file_type as eventType,
+        CASE
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END AS taskStatus
+        FROM
+        task_run_complete_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id AND b.task_son_code = '2'
+
+        UNION ALL
+
+        -- 存储业务
+        SELECT
+        a.id,
+        a.car_vim AS carVim,
+        '3' AS businessType,
+        '存储' AS businessTypeText,
+        a.create_time AS task_start_time,
+        '0.0' AS useTimesec,
+        0 AS errorcount,
+        a.task_data_validation AS errorCode,
+        NULL AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.storage_file_type as eventType,
+        CASE
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END AS taskStatus
+        FROM
+        task_run_save_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id AND b.task_son_code = '3'
+
+        UNION ALL
+
+        -- 传输业务
+        SELECT
+        a.id,
+        a.car_vim AS carVim,
+        '4' AS businessType,
+        '传输' AS businessTypeText,
+        a.create_time AS task_start_time,
+        CAST(a.trans_time_long AS TEXT) AS useTimesec,
+        0 AS errorcount,
+        a.task_data_validation AS errorCode,
+        NULL AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.trans_file_type as eventType,
+        CASE
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END AS taskStatus
+        FROM
+        task_run_trans_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id AND b.task_son_code = '4'
+
+        UNION ALL
+
+        -- 使用业务
+        SELECT
+        a.id,
+        a.car_vim AS carVim,
+        '5' AS businessType,
+        '使用' AS businessTypeText,
+        a.create_time AS task_start_time,
+        '0.0' AS useTimesec,
+        0 AS errorcount,
+        a.task_data_validation AS errorCode,
+        NULL AS errorText,
+        NULL AS taskCycle,
+        CASE
+        WHEN a.task_code IS NULL OR a.task_code = '' THEN '无任务采集'
+        ELSE a.task_code
+        END AS taskCode,
+        a.file_type as eventType,
+        CASE
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END AS taskStatus
+        FROM
+        task_run_use_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id AND b.task_son_code = '5'
+        ) a
+        WHERE taskCode = #{taskCode}
+        GROUP BY carVim
+        ORDER BY carVim
+    </select>
+    <select id="vehicleHeatCount" resultType="io.boot.fast.dao.domain.dto.HeateCountDto">
+        select 1 as stype, count(1) as count from (select T1.fenceCode as usefencecount from (SELECT
+        electronic_fence_code as fenceCode FROM public.task_run_car_info a
+        left join electronic_fence b on a.electronic_fence_code = b.fence_code
+        <if test="eareCode != null and eareCode !='' ">
+            where b.fence_city_code =#{eareCode}
+        </if>
+        ) as T1
+        GROUP BY T1.fenceCode) t2
+        union
+        select 2 as stype, count(1) as count from electronic_fence
+        <if test="eareCode != null and eareCode !='' ">
+            where fence_city_code =#{eareCode}
+        </if>
+        union
+        select 3 as stype, count(1) as count from (
+        select car_vim from task_run_car_info a left join electronic_fence b on a.electronic_fence_code = b.fence_code
+        <if test="eareCode != null and eareCode !='' ">
+            where b.fence_city_code =#{eareCode}
+        </if>
+        GROUP BY car_vim
+        ) t2
+    </select>
+
+    <select id="getFenceDataForDp" parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam"
+            resultType="io.boot.fast.dao.domain.dto.TaskRunCarInfoStatisticsDto">
+        select a.Vin,a.fenceName,b.fence_city_code as eareCode,b.fence_city_name as eareName from
+        (SELECT car_vim as vin,electronic_fence_code as fenceName FROM public.task_run_car_info
+        <where>
+            <if test="startDate!=null">
+                and create_time >#{startDate}
+            </if>
+            <if test="endDate!=null">
+                and create_time <![CDATA[<]]> #{endDate}
+            </if>
+        </where>
+        group by car_vim,electronic_fence_code) as a left join electronic_fence b on a.fenceName = b.fence_code
+        <where>
+            <if test="childrenAreaCodes!=null and !childrenAreaCodes.isEmpty()">
+                and b.fence_city_code in
+                <foreach collection="childrenAreaCodes" item="code" open="(" close=")" separator=",">
+                    #{code}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="queryCarRunInfoCount" resultType="java.lang.Integer">
+        SELECT COALESCE(COUNT(1), 0)
+        FROM public.task_run_car_info
+        <where>
+            <if test="start != null">
+                and create_time >= #{start}
+            </if>
+            <if test="end != null">
+                and #{end} >= create_time
+            </if>
+        </where>
+    </select>
+
+    <select id="GetFenceCarCount" resultType="java.lang.Integer"
+            parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam">
+        SELECT count(DISTINCT(car_vim)) as carcount FROM public.task_run_car_info a
+        left join public.electronic_fence b on a.electronic_fence_code = b.fence_code
+        <where>
+            <if test="areaCode !=null and areaCode != '' and level==0">
+                and b.fence_city_code in (select area_code from base_area where root_path like concat('%',#{areaCode},'%'))
+            </if>
+            <if test="areaCode !=null and areaCode != '' and level==3">
+                and b.fence_city_code = #{areaCode}
+            </if>
+            <if test="startDate !=null ">
+                and a.create_time > #{startDate}
+            </if>
+            <if test="endDate !=null ">
+                and a.create_time <![CDATA[<]]> #{endDate}
+            </if>
+        </where>
+    </select>
+
+
+    <select id="GetFenceCar" resultType="io.boot.fast.dao.domain.dto.TaskRunCarInfoDto"
+            parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam">
+        SELECT DISTINCT a.car_vim,b.fence_city_code as areaCode,b.fence_city_name as areaName FROM
+        public.task_run_car_info a
+        left join public.electronic_fence b on a.electronic_fence_code = b.fence_code
+        where b.fence_city_code is NOT NULL
+        <if test="areaCode !=null and areaCode != '' ">
+            and b.fence_city_code in (select area_code from base_area where root_path like concat('%',#{areaCode},'%') )
+        </if>
+
+        <if test="startDate !=null ">
+            and a.create_time > #{startDate}
+        </if>
+        <if test="endDate !=null ">
+            and a.create_time <![CDATA[<]]> #{endDate}
+        </if>
+    </select>
+
+    <select id="GetFenceUseMileage" resultType="java.lang.Integer"
+            parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam">
+        SELECT sum(task_data_mileage) as mileage FROM public.task_run_car_info a
+        left join public.electronic_fence b on a.electronic_fence_code = b.fence_code
+        WHERE a.electronic_fence_code is not null AND a.electronic_fence_code != '' and (
+        NOT EXISTS (
+        SELECT 1 FROM public.sys_config c
+        WHERE c.config_key = 'car.collect.duration' AND c.config_type = 'Y'
+        )
+        OR a.task_data_duration >= (
+        SELECT c.config_value::numeric
+        FROM public.sys_config c
+        WHERE c.config_key = 'car.collect.duration' AND c.config_type = 'Y'
+        LIMIT 1
+        )
+        )
+        <if test="areaCode !=null and areaCode != '' and level == 0">
+            and b.fence_city_code in (select area_code from base_area where root_path like concat('%',#{areaCode},'%'))
+        </if>
+        <if test="areaCode !=null and areaCode != '' and level == 3">
+            and b.fence_city_code = #{areaCode}
+        </if>
+        <if test="startDate !=null ">
+            and a.create_time > #{startDate}
+        </if>
+        <if test="endDate !=null ">
+            and a.create_time <![CDATA[<]]> #{endDate}
+        </if>
+
+    </select>
+
+    <select id="DashboardFacadeValueCj" resultType="java.lang.Double"
+            parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam">
+        select sum(task_data_size) as sum_task_data_size FROM public.task_run_car_info a
+        left join public.task_info b on a.task_code = b.task_code
+        <where>
+            <if test="areaCode !=null and areaCode != '' and level == 0">
+                and b.city_code in (select area_code from base_area where root_path like concat('%',#{areaCode},'%') )
+            </if>
+            <if test="areaCode !=null and areaCode != '' and level == 3">
+                and b.city_code = #{areaCode}
+            </if>
+            <if test="startDate !=null ">
+                and a.create_time > #{startDate}
+            </if>
+            <if test="endDate !=null ">
+                and a.create_time <![CDATA[<]]> #{endDate}
+            </if>
+        </where>
+    </select>
+    <select id="DashboardFacadeValueCs" resultType="java.lang.Double"
+            parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam">
+        select sum(trans_data_size) as sum_task_data_size FROM public.task_run_trans_info a
+        left join public.task_info b on a.task_code = b.task_code
+        <where>
+            <if test="areaCode !=null and areaCode != '' and level == 0">
+                and b.city_code in (select area_code from base_area where root_path like concat('%',#{areaCode},'%') )
+            </if>
+            <if test="areaCode !=null and areaCode != '' and level == 3">
+                and b.city_code = #{areaCode}
+            </if>
+            <if test="startDate !=null ">
+                and a.create_time > #{startDate}
+            </if>
+            <if test="endDate !=null ">
+                and a.create_time <![CDATA[<]]> #{endDate}
+            </if>
+        </where>
+    </select>
+    <select id="DashboardFacadeValueCl" resultType="java.lang.Double"
+            parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam">
+        select sum(complete_data_size) as sum_task_data_size FROM public.task_run_complete_info a
+        left join public.task_info b on a.task_code = b.task_code
+        <where>
+            <if test="areaCode !=null and areaCode != '' and level == 0">
+                and b.city_code in (select area_code from base_area where root_path like concat('%',#{areaCode},'%') )
+            </if>
+            <if test="areaCode !=null and areaCode != '' and level == 3">
+                and b.city_code = #{areaCode}
+            </if>
+            <if test="startDate !=null ">
+                and a.create_time > #{startDate}
+            </if>
+            <if test="endDate !=null ">
+                and a.create_time <![CDATA[<]]> #{endDate}
+            </if>
+        </where>
+    </select>
+    <select id="DashboardFacadeValueCc" resultType="java.lang.Double"
+            parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam">
+        select sum(storage_data_size) as sum_task_data_size FROM public.task_run_save_info a
+        left join public.task_info b on a.task_code = b.task_code
+        <where>
+            <if test="areaCode !=null and areaCode != '' and level == 0">
+                and b.city_code in (select area_code from base_area where root_path like concat('%',#{areaCode},'%') )
+            </if>
+            <if test="areaCode !=null and areaCode != '' and level == 3">
+                and b.city_code = #{areaCode}
+            </if>
+            <if test="startDate !=null ">
+                and a.create_time > #{startDate}
+            </if>
+            <if test="endDate !=null ">
+                and a.create_time <![CDATA[<]]> #{endDate}
+            </if>
+        </where>
+    </select>
+    <select id="DashboardFacadeValueSy" resultType="java.lang.Double"
+            parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam">
+        select sum(file_data_size) as sum_task_data_size FROM public.task_run_use_info a
+        left join public.task_info b on a.task_code = b.task_code
+        <where>
+            <if test="areaCode !=null and areaCode != '' and level == 0">
+                and b.city_code in (select area_code from base_area where root_path like concat('%',#{areaCode},'%') )
+            </if>
+            <if test="areaCode !=null and areaCode != '' and level == 3">
+                and b.city_code = #{areaCode}
+            </if>
+            <if test="startDate !=null ">
+                and a.create_time > #{startDate}
+            </if>
+            <if test="endDate !=null ">
+                and a.create_time <![CDATA[<]]> #{endDate}
+            </if>
+        </where>
+    </select>
+    <select id="DashboardFacadeValueGx" resultType="java.lang.Double"
+            parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam">
+        select sum(share_data_size) as sum_task_data_size FROM public.task_run_share_info a
+        left join public.task_info b on a.task_code = b.task_code
+        <where>
+            <if test="areaCode !=null and areaCode != '' and level == 0">
+                and b.city_code in (select area_code from base_area where root_path like concat('%',#{areaCode},'%') )
+            </if>
+            <if test="areaCode !=null and areaCode != '' and level == 3">
+                and b.city_code = #{areaCode}
+            </if>
+            <if test="startDate !=null ">
+                and a.create_time > #{startDate}
+            </if>
+            <if test="endDate !=null ">
+                and a.create_time <![CDATA[<]]> #{endDate}
+            </if>
+        </where>
+    </select>
+    <select id="DashboardFacadeValueOut" resultType="java.lang.Double"
+            parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam">
+        select sum(out_data_size) as sum_task_data_size FROM public.task_run_out_info a
+        left join public.task_info b on a.task_code = b.task_code
+        <where>
+            <if test="areaCode !=null and areaCode != '' and level == 0">
+                and b.city_code in (select area_code from base_area where root_path like concat('%',#{areaCode},'%') )
+            </if>
+            <if test="areaCode !=null and areaCode != '' and level == 3">
+                and b.city_code = #{areaCode}
+            </if>
+            <if test="startDate !=null ">
+                and a.create_time > #{startDate}
+            </if>
+            <if test="endDate !=null ">
+                and a.create_time <![CDATA[<]]> #{endDate}
+            </if>
+        </where>
+    </select>
+    <select id="DashboardFacadeValueXh" resultType="java.lang.Double"
+            parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam">
+        select sum(destory_data_size) as sum_task_data_size FROM public.task_run_destory_info a
+        left join public.task_info b on a.task_code = b.task_code
+        <where>
+            <if test="areaCode !=null and areaCode != '' and level == 0">
+                and b.city_code in (select area_code from base_area where root_path like concat('%',#{areaCode},'%') )
+            </if>
+            <if test="areaCode !=null and areaCode != '' and level == 3">
+                and b.city_code = #{areaCode}
+            </if>
+            <if test="startDate !=null ">
+                and a.create_time > #{startDate}
+            </if>
+            <if test="endDate !=null ">
+                and a.create_time <![CDATA[<]]> #{endDate}
+            </if>
+        </where>
+    </select>
+
+    <select id="queryRunErrorCount" resultType="java.lang.Integer">
+        SELECT COUNT(DISTINCT A.id)
+        FROM task_run_car_info A
+        LEFT JOIN electronic_fence B ON B.fence_code = A.electronic_fence_code
+        -- 判断是否有未处理的异常
+        WHERE (
+        -- 有exception_codes并且存在未处理的异常
+        (A.exception_codes IS NOT NULL AND A.exception_codes != '')
+        AND EXISTS (
+        SELECT 1
+        FROM unnest(string_to_array(A.exception_codes, ',')) as exc_code
+        LEFT JOIN task_error_base C
+        ON C.exception_code = TRIM(exc_code)
+        AND C.task_run_car_info_id = A.id
+        AND C.task_son_code = '1'
+        WHERE C.id IS NULL
+        OR C.process_status != '100'
+        OR C.process_status IS NULL
+        )
+        )
+        <if test="param.startDate != null">
+            AND A.create_time >= #{param.startDate}
+        </if>
+        <if test="param.endDate != null">
+            AND #{param.endDate} >= A.create_time
+        </if>
+        <if test="param.childrenAreaCodes != null and !param.childrenAreaCodes.isEmpty()">
+            AND B.fence_city_code IN
+            <foreach collection="param.childrenAreaCodes" item="code" open="(" close=")" separator=",">
+                #{code}
+            </foreach>
+        </if>
+
+    </select>
+
+    <select id="selectErrorCountWithTaskErrorBase" resultType="java.lang.Integer">
+        SELECT COUNT(*)
+        FROM task_run_car_info a, task_error_base b where
+        a.id = b.task_run_car_info_id AND b.task_son_code = #{taskSonCode}
+        and (b.process_status != '100' OR b.process_status IS NULL)
+        AND a.car_vim = #{carVim}
+        <if test="taskCode != null">
+            AND a.task_code = #{taskCode}
+        </if>
+        <if test="startTime != null">
+            AND a.create_time >= #{startTime}
+        </if>
+        <if test="endTime != null">
+            AND a.create_time <![CDATA[<=]]> #{endTime}
+        </if>
+    </select>
+
+    <select id="statisticsComplianceSummary" resultType="java.util.Map">
+        SELECT
+        businessType,
+        businessTypeText,
+        SUM(CASE WHEN status = '正常' THEN 1 ELSE 0 END) as normalCount,
+        SUM(CASE WHEN status = '异常' THEN 1 ELSE 0 END) as errorCount,
+        SUM(CASE WHEN status = '异常已处理' THEN 1 ELSE 0 END) as processedCount,
+        COUNT(*) as totalCount
+        FROM (
+        -- 1. 采集业务（新逻辑）
+        SELECT
+        '1' as businessType,
+        '采集' as businessTypeText,
+        CASE
+        WHEN a.exception_codes IS NULL OR a.exception_codes = '' THEN '正常'
+        WHEN NOT EXISTS (
+        SELECT 1
+        FROM unnest(string_to_array(a.exception_codes, ',')) as exc_code
+        LEFT JOIN task_error_base b
+        ON b.exception_code = TRIM(exc_code)
+        AND b.task_run_car_info_id = a.id
+        AND b.task_son_code = '1'
+        WHERE b.id IS NULL
+        OR b.process_status != '100'
+        OR b.process_status IS NULL
+        ) THEN '异常已处理'
+        ELSE '异常'
+        END as status
+        FROM task_run_car_info a
+        WHERE 1=1
+        <if test="start != null">
+            AND a.create_time >= #{start}
+        </if>
+        <if test="end != null">
+            AND a.create_time &lt;= #{end}
+        </if>
+
+        UNION ALL
+
+        -- 2. 处理业务（原逻辑）
+        SELECT
+        '2' as businessType,
+        '处理' as businessTypeText,
+        CASE
+        WHEN a.task_data_validation IS NULL OR a.task_data_validation = '' THEN '正常'
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END as status
+        FROM task_run_complete_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id
+        AND b.task_son_code = '2'
+        WHERE 1=1
+        <if test="start != null">
+            AND a.create_time >= #{start}
+        </if>
+        <if test="end != null">
+            AND a.create_time &lt;= #{end}
+        </if>
+
+        UNION ALL
+
+        -- 3. 存储业务（原逻辑）
+        SELECT
+        '3' as businessType,
+        '存储' as businessTypeText,
+        CASE
+        WHEN a.task_data_validation IS NULL OR a.task_data_validation = '' THEN '正常'
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END as status
+        FROM task_run_save_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id
+        AND b.task_son_code = '3'
+        WHERE 1=1
+        <if test="start != null">
+            AND a.create_time >= #{start}
+        </if>
+        <if test="end != null">
+            AND a.create_time &lt;= #{end}
+        </if>
+
+        UNION ALL
+
+        -- 4. 传输业务（原逻辑）
+        SELECT
+        '4' as businessType,
+        '传输' as businessTypeText,
+        CASE
+        WHEN a.task_data_validation IS NULL OR a.task_data_validation = '' THEN '正常'
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END as status
+        FROM task_run_trans_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id
+        AND b.task_son_code = '4'
+        WHERE 1=1
+        <if test="start != null">
+            AND a.create_time >= #{start}
+        </if>
+        <if test="end != null">
+            AND a.create_time &lt;= #{end}
+        </if>
+
+        UNION ALL
+
+        -- 5. 使用业务（原逻辑）
+        SELECT
+        '5' as businessType,
+        '使用' as businessTypeText,
+        CASE
+        WHEN a.task_data_validation IS NULL OR a.task_data_validation = '' THEN '正常'
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END as status
+        FROM task_run_use_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id
+        AND b.task_son_code = '5'
+        WHERE 1=1
+        <if test="start != null">
+            AND a.create_time >= #{start}
+        </if>
+        <if test="end != null">
+            AND a.create_time &lt;= #{end}
+        </if>
+
+        UNION ALL
+
+        -- 6. 共享业务（原逻辑）
+        SELECT
+        '6' as businessType,
+        '共享' as businessTypeText,
+        CASE
+        WHEN a.task_data_validation IS NULL OR a.task_data_validation = '' THEN '正常'
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END as status
+        FROM task_run_share_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id
+        AND b.task_son_code = '6'
+        WHERE 1=1
+        <if test="start != null">
+            AND a.create_time >= #{start}
+        </if>
+        <if test="end != null">
+            AND a.create_time &lt;= #{end}
+        </if>
+
+        UNION ALL
+
+        -- 7. 出境业务（原逻辑）
+        SELECT
+        '7' as businessType,
+        '出境' as businessTypeText,
+        CASE
+        WHEN a.task_data_validation IS NULL OR a.task_data_validation = '' THEN '正常'
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END as status
+        FROM task_run_out_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id
+        AND b.task_son_code = '7'
+        WHERE 1=1
+        <if test="start != null">
+            AND a.create_time >= #{start}
+        </if>
+        <if test="end != null">
+            AND a.create_time &lt;= #{end}
+        </if>
+
+        UNION ALL
+
+        -- 8. 销毁业务（原逻辑）
+        SELECT
+        '8' as businessType,
+        '销毁' as businessTypeText,
+        CASE
+        WHEN a.task_data_validation IS NULL OR a.task_data_validation = '' THEN '正常'
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END as status
+        FROM task_run_destory_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id
+        AND b.task_son_code = '8'
+        WHERE 1=1
+        <if test="start != null">
+            AND a.create_time >= #{start}
+        </if>
+        <if test="end != null">
+            AND a.create_time &lt;= #{end}
+        </if>
+        ) t
+        GROUP BY businessType, businessTypeText
+        ORDER BY businessType
+    </select>
+
+    <select id="getErrorCount" resultType="Integer">
+        SELECT
+
+        SUM(CASE WHEN status = '异常' THEN 1 ELSE 0 END) as errorCount
+
+        FROM (
+        -- 1. 采集业务（新逻辑）
+        SELECT
+        '1' as businessType,
+        '采集' as businessTypeText,
+        CASE
+        WHEN a.exception_codes IS NULL OR a.exception_codes = '' THEN '正常'
+        WHEN NOT EXISTS (
+        SELECT 1
+        FROM unnest(string_to_array(a.exception_codes, ',')) as exc_code
+        LEFT JOIN task_error_base b
+        ON b.exception_code = TRIM(exc_code)
+        AND b.task_run_car_info_id = a.id
+        AND b.task_son_code = '1'
+        WHERE b.id IS NULL
+        OR b.process_status != '100'
+        OR b.process_status IS NULL
+        ) THEN '异常已处理'
+        ELSE '异常'
+        END as status
+        FROM task_run_car_info a
+
+        UNION ALL
+
+        -- 2. 处理业务（原逻辑）
+        SELECT
+        '2' as businessType,
+        '处理' as businessTypeText,
+        CASE
+        WHEN a.task_data_validation IS NULL OR a.task_data_validation = '' THEN '正常'
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END as status
+        FROM task_run_complete_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id
+        AND b.task_son_code = '2'
+
+        UNION ALL
+
+        -- 3. 存储业务（原逻辑）
+        SELECT
+        '3' as businessType,
+        '存储' as businessTypeText,
+        CASE
+        WHEN a.task_data_validation IS NULL OR a.task_data_validation = '' THEN '正常'
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END as status
+        FROM task_run_save_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id
+        AND b.task_son_code = '3'
+
+
+        UNION ALL
+
+        -- 4. 传输业务（原逻辑）
+        SELECT
+        '4' as businessType,
+        '传输' as businessTypeText,
+        CASE
+        WHEN a.task_data_validation IS NULL OR a.task_data_validation = '' THEN '正常'
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END as status
+        FROM task_run_trans_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id
+        AND b.task_son_code = '4'
+
+        UNION ALL
+
+        -- 5. 使用业务（原逻辑）
+        SELECT
+        '5' as businessType,
+        '使用' as businessTypeText,
+        CASE
+        WHEN a.task_data_validation IS NULL OR a.task_data_validation = '' THEN '正常'
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END as status
+        FROM task_run_use_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id
+        AND b.task_son_code = '5'
+
+
+        UNION ALL
+
+        -- 6. 共享业务（原逻辑）
+        SELECT
+        '6' as businessType,
+        '共享' as businessTypeText,
+        CASE
+        WHEN a.task_data_validation IS NULL OR a.task_data_validation = '' THEN '正常'
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END as status
+        FROM task_run_share_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id
+        AND b.task_son_code = '6'
+
+
+        UNION ALL
+
+        -- 7. 出境业务（原逻辑）
+        SELECT
+        '7' as businessType,
+        '出境' as businessTypeText,
+        CASE
+        WHEN a.task_data_validation IS NULL OR a.task_data_validation = '' THEN '正常'
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END as status
+        FROM task_run_out_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id
+        AND b.task_son_code = '7'
+
+
+        UNION ALL
+
+        -- 8. 销毁业务（原逻辑）
+        SELECT
+        '8' as businessType,
+        '销毁' as businessTypeText,
+        CASE
+        WHEN a.task_data_validation IS NULL OR a.task_data_validation = '' THEN '正常'
+        WHEN b.task_run_car_info_id IS NULL THEN '正常'
+        WHEN b.process_status = '100' THEN '异常已处理'
+        ELSE '异常'
+        END as status
+        FROM task_run_destory_info a
+        LEFT JOIN task_error_base b ON a.id = b.task_run_car_info_id
+        AND b.task_son_code = '8'
+        ) t
+
+    </select>
+
+    <select id="getMultiplePeriodCarCount" resultType="io.boot.fast.dao.domain.vo.CarCountResult">
+        WITH all_dates AS (
+        SELECT DISTINCT car_vim,
+        CASE
+        WHEN a.create_time >= #{yearStart} AND a.create_time <![CDATA[<=]]> #{yearEnd} THEN 1
+        ELSE 0
+        END as in_year,
+        CASE
+        WHEN a.create_time >= #{monthStart} AND a.create_time <![CDATA[<=]]> #{monthEnd} THEN 1
+        ELSE 0
+        END as in_month,
+        CASE
+        WHEN a.create_time >= #{dayStart} AND a.create_time <![CDATA[<=]]> #{dayEnd} THEN 1
+        ELSE 0
+        END as in_day
+        FROM public.task_run_car_info a
+        LEFT JOIN public.electronic_fence b ON a.electronic_fence_code = b.fence_code
+        <where>
+            <if test="areaCode != null and areaCode != '' and level == 0">
+                AND b.fence_city_code IN (SELECT area_code FROM base_area WHERE root_path LIKE CONCAT('%', #{areaCode}, '%'))
+            </if>
+            <if test="areaCode != null and areaCode != '' and level == 3">
+                AND b.fence_city_code = #{areaCode}
+            </if>
+            AND (
+            (a.create_time >= #{yearStart} AND a.create_time <![CDATA[<=]]> #{yearEnd})
+            OR (a.create_time >= #{monthStart} AND a.create_time <![CDATA[<=]]> #{monthEnd})
+            OR (a.create_time >= #{dayStart} AND a.create_time <![CDATA[<=]]> #{dayEnd})
+            )
+        </where>
+        )
+        SELECT
+        COUNT(DISTINCT CASE WHEN in_year = 1 THEN car_vim END) as yearCount,
+        COUNT(DISTINCT CASE WHEN in_month = 1 THEN car_vim END) as monthCount,
+        COUNT(DISTINCT CASE WHEN in_day = 1 THEN car_vim END) as dayCount
+        FROM all_dates
+    </select>
+
+    <select id="businessStatisticsBatch" parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam"
+            resultType="java.util.Map">
+        SELECT
+        SUM(CASE WHEN business_type = '采集' THEN data_size ELSE 0 END) / 1024 as sumFetch,
+        SUM(CASE WHEN business_type = '处理' THEN data_size ELSE 0 END) / 1024 as sumProcess,
+        SUM(CASE WHEN business_type = '传输' THEN data_size ELSE 0 END) / 1024 as sumTransport,
+        SUM(CASE WHEN business_type = '存储' THEN data_size ELSE 0 END) / 1024 as sumStore,
+        SUM(CASE WHEN business_type = '使用' THEN data_size ELSE 0 END) / 1024 as sumUse,
+        SUM(CASE WHEN business_type = '共享' THEN data_size ELSE 0 END) / 1024 as sumShare,
+        SUM(CASE WHEN business_type = '出境' THEN data_size ELSE 0 END) / 1024 as sumOutbound,
+        SUM(CASE WHEN business_type = '销毁' THEN data_size ELSE 0 END) / 1024 as sumDestroy
+        FROM (
+        -- 采集业务
+        SELECT '采集' as business_type, task_data_size as data_size, a.create_time, b.city_code
+        FROM task_run_car_info a
+        LEFT JOIN task_info b ON a.task_code = b.task_code
+        WHERE 1=1
+        <if test="param.areaCode != null and param.areaCode != '' and param.level == 0">
+            AND b.city_code IN (SELECT area_code FROM base_area WHERE root_path LIKE CONCAT('%', #{param.areaCode}, '%'))
+        </if>
+        <if test="param.areaCode != null and param.areaCode != '' and param.level == 3">
+            AND b.city_code = #{param.areaCode}
+        </if>
+        <if test="param.startDate != null">
+            AND a.create_time > #{param.startDate}
+        </if>
+        <if test="param.endDate != null">
+            AND a.create_time <![CDATA[<]]> #{param.endDate}
+        </if>
+
+        UNION ALL
+
+        -- 处理业务
+        SELECT '处理' as business_type, complete_data_size as data_size, a.create_time, b.city_code
+        FROM task_run_complete_info a
+        LEFT JOIN task_info b ON a.task_code = b.task_code
+        WHERE 1=1
+        <if test="param.areaCode != null and param.areaCode != '' and param.level == 0">
+            AND b.city_code IN (SELECT area_code FROM base_area WHERE root_path LIKE CONCAT('%', #{param.areaCode}, '%'))
+        </if>
+        <if test="param.areaCode != null and param.areaCode != '' and param.level == 3">
+            AND b.city_code = #{param.areaCode}
+        </if>
+        <if test="param.startDate != null">
+            AND a.create_time > #{param.startDate}
+        </if>
+        <if test="param.endDate != null">
+            AND a.create_time <![CDATA[<]]> #{param.endDate}
+        </if>
+
+        UNION ALL
+
+        -- 传输业务
+        SELECT '传输' as business_type, trans_data_size as data_size, a.create_time, b.city_code
+        FROM task_run_trans_info a
+        LEFT JOIN task_info b ON a.task_code = b.task_code
+        WHERE 1=1
+        <if test="param.areaCode != null and param.areaCode != '' and param.level == 0">
+            AND b.city_code IN (SELECT area_code FROM base_area WHERE root_path LIKE CONCAT('%', #{param.areaCode}, '%'))
+        </if>
+        <if test="param.areaCode != null and param.areaCode != '' and param.level == 3">
+            AND b.city_code = #{param.areaCode}
+        </if>
+        <if test="param.startDate != null">
+            AND a.create_time > #{param.startDate}
+        </if>
+        <if test="param.endDate != null">
+            AND a.create_time <![CDATA[<]]> #{param.endDate}
+        </if>
+
+        UNION ALL
+
+        -- 存储业务
+        SELECT '存储' as business_type, storage_data_size as data_size, a.create_time, b.city_code
+        FROM task_run_save_info a
+        LEFT JOIN task_info b ON a.task_code = b.task_code
+        WHERE 1=1
+        <if test="param.areaCode != null and param.areaCode != '' and param.level == 0">
+            AND b.city_code IN (SELECT area_code FROM base_area WHERE root_path LIKE CONCAT('%', #{param.areaCode}, '%'))
+        </if>
+        <if test="param.areaCode != null and param.areaCode != '' and param.level == 3">
+            AND b.city_code = #{param.areaCode}
+        </if>
+        <if test="param.startDate != null">
+            AND a.create_time > #{param.startDate}
+        </if>
+        <if test="param.endDate != null">
+            AND a.create_time <![CDATA[<]]> #{param.endDate}
+        </if>
+
+        UNION ALL
+
+        -- 使用业务
+        SELECT '使用' as business_type, file_data_size as data_size, a.create_time, b.city_code
+        FROM task_run_use_info a
+        LEFT JOIN task_info b ON a.task_code = b.task_code
+        WHERE 1=1
+        <if test="param.areaCode != null and param.areaCode != '' and param.level == 0">
+            AND b.city_code IN (SELECT area_code FROM base_area WHERE root_path LIKE CONCAT('%', #{param.areaCode}, '%'))
+        </if>
+        <if test="param.areaCode != null and param.areaCode != '' and param.level == 3">
+            AND b.city_code = #{param.areaCode}
+        </if>
+        <if test="param.startDate != null">
+            AND a.create_time > #{param.startDate}
+        </if>
+        <if test="param.endDate != null">
+            AND a.create_time <![CDATA[<]]> #{param.endDate}
+        </if>
+
+        UNION ALL
+
+        -- 共享业务
+        SELECT '共享' as business_type, share_data_size as data_size, a.create_time, b.city_code
+        FROM task_run_share_info a
+        LEFT JOIN task_info b ON a.task_code = b.task_code
+        WHERE 1=1
+        <if test="param.areaCode != null and param.areaCode != '' and param.level == 0">
+            AND b.city_code IN (SELECT area_code FROM base_area WHERE root_path LIKE CONCAT('%', #{param.areaCode}, '%'))
+        </if>
+        <if test="param.areaCode != null and param.areaCode != '' and param.level == 3">
+            AND b.city_code = #{param.areaCode}
+        </if>
+        <if test="param.startDate != null">
+            AND a.create_time > #{param.startDate}
+        </if>
+        <if test="param.endDate != null">
+            AND a.create_time <![CDATA[<]]> #{param.endDate}
+        </if>
+
+        UNION ALL
+
+        -- 出境业务
+        SELECT '出境' as business_type, out_data_size as data_size, a.create_time, b.city_code
+        FROM task_run_out_info a
+        LEFT JOIN task_info b ON a.task_code = b.task_code
+        WHERE 1=1
+        <if test="param.areaCode != null and param.areaCode != '' and param.level == 0">
+            AND b.city_code IN (SELECT area_code FROM base_area WHERE root_path LIKE CONCAT('%', #{param.areaCode}, '%'))
+        </if>
+        <if test="param.areaCode != null and param.areaCode != '' and param.level == 3">
+            AND b.city_code = #{param.areaCode}
+        </if>
+        <if test="param.startDate != null">
+            AND a.create_time > #{param.startDate}
+        </if>
+        <if test="param.endDate != null">
+            AND a.create_time <![CDATA[<]]> #{param.endDate}
+        </if>
+
+        UNION ALL
+
+        -- 销毁业务
+        SELECT '销毁' as business_type, destory_data_size as data_size, a.create_time, b.city_code
+        FROM task_run_destory_info a
+        LEFT JOIN task_info b ON a.task_code = b.task_code
+        WHERE 1=1
+        <if test="param.areaCode != null and param.areaCode != '' and param.level == 0">
+            AND b.city_code IN (SELECT area_code FROM base_area WHERE root_path LIKE CONCAT('%', #{param.areaCode}, '%'))
+        </if>
+        <if test="param.areaCode != null and param.areaCode != '' and param.level == 3">
+            AND b.city_code = #{param.areaCode}
+        </if>
+        <if test="param.startDate != null">
+            AND a.create_time > #{param.startDate}
+        </if>
+        <if test="param.endDate != null">
+            AND a.create_time <![CDATA[<]]> #{param.endDate}
+        </if>
+        ) all_data
+    </select>
+
+    <select id="queryAllRunErrorCount" parameterType="io.boot.fast.dao.domain.dto.DashboardBaseParam"
+            resultType="java.util.Map">
+        SELECT
+        -- 采集业务错误数
+        COALESCE(SUM(CASE WHEN business_type = '采集' THEN 1 ELSE 0 END), 0) as carErrorCount,
+        -- 存储业务错误数
+        COALESCE(SUM(CASE WHEN business_type = '存储' THEN 1 ELSE 0 END), 0) as saveErrorCount,
+        -- 使用业务错误数
+        COALESCE(SUM(CASE WHEN business_type = '使用' THEN 1 ELSE 0 END), 0) as useErrorCount,
+        -- 处理业务错误数
+        COALESCE(SUM(CASE WHEN business_type = '处理' THEN 1 ELSE 0 END), 0) as completeErrorCount,
+        -- 共享业务错误数
+        COALESCE(SUM(CASE WHEN business_type = '共享' THEN 1 ELSE 0 END), 0) as shareErrorCount,
+        -- 出境业务错误数
+        COALESCE(SUM(CASE WHEN business_type = '出境' THEN 1 ELSE 0 END), 0) as outErrorCount,
+        -- 销毁业务错误数
+        COALESCE(SUM(CASE WHEN business_type = '销毁' THEN 1 ELSE 0 END), 0) as destoryErrorCount,
+        -- 传输业务错误数
+        COALESCE(SUM(CASE WHEN business_type = '传输' THEN 1 ELSE 0 END), 0) as transErrorCount
+        FROM (
+        -- 采集业务错误
+        SELECT '采集' as business_type, A.id
+        FROM task_run_car_info A
+        LEFT JOIN electronic_fence B ON B.fence_code = A.electronic_fence_code
+        WHERE (
+        (A.exception_codes IS NOT NULL AND A.exception_codes != '')
+        AND EXISTS (
+        SELECT 1
+        FROM unnest(string_to_array(A.exception_codes, ',')) as exc_code
+        LEFT JOIN task_error_base C
+        ON C.exception_code = TRIM(exc_code)
+        AND C.task_run_car_info_id = A.id
+        AND C.task_son_code = '1'
+        WHERE C.id IS NULL
+        OR C.process_status != '100'
+        OR C.process_status IS NULL
+        )
+        )
+        <if test="param.areaCode != null and param.areaCode != ''">
+            AND B.fence_city_code IN
+            (SELECT area_code FROM base_area WHERE root_path LIKE CONCAT('%', #{param.areaCode}, '%'))
+        </if>
+        <if test="param.startDate != null">
+            AND A.create_time >= #{param.startDate}
+        </if>
+        <if test="param.endDate != null">
+            AND A.create_time <![CDATA[<=]]> #{param.endDate}
+        </if>
+
+        UNION ALL
+
+        -- 其他业务错误（统一处理）
+        SELECT
+        CASE
+        WHEN b.task_son_code = '2' THEN '处理'
+        WHEN b.task_son_code = '3' THEN '存储'
+        WHEN b.task_son_code = '4' THEN '传输'
+        WHEN b.task_son_code = '5' THEN '使用'
+        WHEN b.task_son_code = '6' THEN '共享'
+        WHEN b.task_son_code = '7' THEN '出境'
+        WHEN b.task_son_code = '8' THEN '销毁'
+        ELSE '其他'
+        END as business_type,
+        b.id
+        FROM task_error_base b
+        WHERE (b.process_status != '100' OR b.process_status IS NULL)
+        <if test="param.startDate != null">
+            AND b.create_time >= #{param.startDate}
+        </if>
+        <if test="param.endDate != null">
+            AND b.create_time <![CDATA[<=]]> #{param.endDate}
+        </if>
+        ) all_errors
+    </select>
+</mapper>

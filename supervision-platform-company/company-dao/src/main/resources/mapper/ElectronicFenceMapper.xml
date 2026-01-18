@@ -1,0 +1,232 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.ElectronicFenceMapper">
+
+    <select id="fenceStatisticsByAreaCode" resultType="io.boot.fast.dao.domain.dto.FenceAreaCountDto">
+        select COALESCE(sum(mileage), 0) as fence_mileage_sum, COALESCE(sum(fence_area), 0) as fence_area_sum, COALESCE(count(1), 0) as fence_area_count
+        from electronic_fence
+        where 1 = 1 and is_del = 0
+        <if test="fenceType != null and fenceType != ''">
+            and fence_type = ${fenceType}
+        </if>
+        <if test="areaCode != null and areaCode != ''">
+            and fence_city_code in (WITH RECURSIVE area_tree AS (SELECT area_code, level
+                                                                 FROM base_area
+                                                                 WHERE area_code = #{areaCode} -- 指定查询起点（如浙江省）
+                                                                 UNION ALL
+                                                                 SELECT a.area_code, a.level
+                                                                 FROM base_area a
+                                                                          JOIN area_tree t ON a.parent_code = t.area_code)
+                                    SELECT area_code
+                                    FROM area_tree)
+        </if>
+    </select>
+
+    <select id="useFenceCount" resultType="java.lang.Integer">
+        select COALESCE(count(distinct electronic_fence_code), 0)
+        from task_run_car_info
+        where is_del = 0 and electronic_fence_code in (select fence_code
+                                        from electronic_fence
+                                        where 1 = 1
+        <if test="fenceType != null and fenceType != ''">
+            and fence_type = ${fenceType}
+        </if>
+        <if test="areaCode != null and areaCode != ''">
+            and fence_city_code in (WITH RECURSIVE area_tree AS (SELECT area_code, level
+            FROM base_area
+            WHERE area_code = #{areaCode} -- 指定查询起点（如浙江省）
+            UNION ALL
+            SELECT a.area_code, a.level
+            FROM base_area a
+            JOIN area_tree t ON a.parent_code = t.area_code)
+            SELECT area_code
+            FROM area_tree)
+        </if>)
+    </select>
+
+    <select id="queryUseFenceSet" resultType="java.lang.String">
+        select distinct electronic_fence_code
+        from task_run_car_info
+        where 1=1 and is_del = 0
+        and electronic_fence_code in
+        <foreach collection="fenceCodeSet" item="fenceCode" index="index" separator="," open="(" close=")">
+            #{fenceCode}
+        </foreach>
+    </select>
+
+    <select id="selectElectronicFenceList" resultType="io.boot.fast.dao.domain.entity.ElectronicFence">
+        with exist_fence_temp(electronic_fence_code) as (select distinct electronic_fence_code
+                                                         from task_run_car_info),
+        result_temp as (select *
+                        from electronic_fence
+        where 1 = 1 and is_del = 0
+        <if test="status != null">
+            <choose>
+                <when test="status == 202">
+                    and fence_code in (select electronic_fence_code from exist_fence_temp)
+                </when>
+                <when test="status == 203">
+                    and fence_code not in (select electronic_fence_code from exist_fence_temp)
+                </when>
+                <otherwise>
+                </otherwise>
+            </choose>
+        </if>
+        <if test="ew.sqlSegment != null and ew.sqlSegment != ''">
+            and ${ew.sqlSegment}
+        </if>
+        )
+        select *
+        from result_temp
+        ORDER BY usable_flag DESC ,
+        create_time DESC
+    </select>
+
+    <select id="fenceProvinceAreaCountList" resultType="io.boot.fast.dao.domain.dto.FenceAreaCountDto">
+        with electronic_fence_temp(fence_city_code, fence_area_sum, fence_count, fence_mileage_sum)
+                 as (select fence_city_code,
+                            sum(fence_area) as fence_area_sum,
+                            count(1)           fence_count,
+                            sum(mileage)    as fence_mileage_sum
+                     from electronic_fence where 1=1
+                    <if test="fenceType != null"> and fence_type = #{fenceType} </if>
+                    <if test="startTime != null"> and create_time >= #{startTime} </if>
+                    <if test="endTime != null"> and create_time <![CDATA[<]]> #{endTime} </if>
+                     group by fence_city_code),
+        fence_parent_temp(top_area_name, fence_area_sum, fence_count, fence_mileage_sum)
+            as (select
+        <choose>
+            <when test="level == 1">
+                b.province
+            </when>
+            <when test="level == 2">
+                b.city
+            </when>
+            <otherwise>
+                b.county
+            </otherwise>
+        </choose>
+        as top_area_name, a.fence_area_sum, a.fence_count, a.fence_mileage_sum
+        from electronic_fence_temp as a
+            left join
+        <choose>
+            <when test="areaCode != null and areaCode != ''">
+                (select * from base_area where root_path like concat('%', #{areaCode}, '%'))
+            </when>
+            <otherwise>
+                base_area
+            </otherwise>
+        </choose>
+        as b
+        on a.fence_city_code = b.area_code
+        where
+        <choose>
+            <when test="level == 1">
+                b.province
+            </when>
+            <when test="level == 2">
+                b.city
+            </when>
+            <otherwise>
+                b.county
+            </otherwise>
+        </choose>
+        is not null),
+            result_temp as (select top_area_name          as area_name,
+                                   sum(fence_area_sum)    as fence_area_sum,
+                                   sum(fence_count)       as fence_area_count,
+                                   sum(fence_mileage_sum) as fence_mileage_sum
+                            from fence_parent_temp
+                            group by top_area_name)
+        select *
+        from result_temp
+    </select>
+
+    <select id="fenceTreeDataList" resultType="io.boot.fast.dao.domain.vo.ReqFenceTreeVo">
+        select id as fenceId, fence_code as fenceCode, fence_name as fenceName from public.electronic_fence where 1 = 1
+        <if test="fencetype != null and fencetype != ''">
+            and CAST(fence_type AS VARCHAR) = #{fencetype}
+        </if>
+        <if test="fencetype1 != null and fencetype1 != ''">
+            and fence_type1 = #{fencetype1}
+        </if>
+        <if test="fencetype2 != null and fencetype2 != ''">
+            and fence_type2 = #{fencetype2}
+        </if>
+        <if test="fencetype3 != null and fencetype3 != ''">
+            and fence_type3 = #{fencetype3}
+        </if>
+    </select>
+
+    <select id="fenceTreeDataListNotNull" resultType="io.boot.fast.dao.domain.vo.ReqFenceTreeVo">
+        select id as fenceId, fence_code as fenceCode, fence_name as fenceName from public.electronic_fence where 1 = 1
+        <if test="fencetype != null and fencetype != ''">
+            and CAST(fence_type AS VARCHAR) = #{fencetype}
+        </if>
+        <if test="fencetype1 == null or fencetype1 == ''">
+            and fence_type1 is null
+        </if>
+        <if test="fencetype1 != null and fencetype1 != ''">
+            and fence_type1 = #{fencetype1}
+        </if>
+        <if test="fencetype2 == null or fencetype2 == ''">
+            and fence_type2 is null
+        </if>
+        <if test="fencetype2 != null and fencetype2 != ''">
+            and fence_type2 = #{fencetype2}
+        </if>
+        <if test="fencetype3 == null or fencetype3 == ''">
+            and fence_type3 is null
+        </if>
+        <if test="fencetype3 != null and fencetype3 != ''">
+            and fence_type3 = #{fencetype3}
+        </if>
+    </select>
+
+    <select id="fenceTreeDataListEx" resultType="io.boot.fast.dao.domain.vo.QueryFenceTypeVo">
+        select fenceCode,b.dict_label as fenceName from 
+        (SELECT fence_type as fenceCode, '' as fencename FROM public.electronic_fence GROUP BY fence_type) 
+        as a left join sys_dict_data b on CAST(a.fenceCode AS VARCHAR) = b.dict_value and b.dict_type='wl_type'
+    </select>
+
+    <select id="fenceTreeDataForCode" resultType="io.boot.fast.dao.domain.vo.QueryFenceTypeVo">
+        select fenceCode,b.dict_label as fenceName from (SELECT fence_type1 as fenceCode, '' as fenceName FROM public.electronic_fence
+        where CAST(fence_type AS VARCHAR) = #{fencetype}
+        GROUP BY fence_type1) a left join sys_dict_data b on a.fenceCode = b.dict_value
+    </select>
+
+    <select id="fenceTreeDataForCode1" resultType="io.boot.fast.dao.domain.vo.QueryFenceTypeVo">
+        select fenceCode,b.dict_label as fenceName from (SELECT fence_type2 as fenceCode, '' as fencename FROM public.electronic_fence a where 
+	    CAST(fence_type AS VARCHAR) =  #{fencetype} and fence_type1 =  #{fencetype1}
+	    GROUP BY fence_type2) as a left join sys_dict_data b on a.fenceCode = b.dict_value
+    </select>
+
+    <select id="selectFenceListForEares" resultType="io.boot.fast.dao.domain.entity.ElectronicFence">
+        select * from electronic_fence a
+        <where>
+            <if test="areaCodes != null and !areaCodes.isEmpty()">
+                and fence_city_code in
+                <foreach collection="areaCodes" item="code" open="(" close=")" separator=",">
+                    #{code}
+                </foreach>
+            </if>
+        </where>
+    </select>
+    <select id="selectfenceTree" resultType="io.boot.fast.dao.domain.vo.FenceAreaItem">
+        WITH RECURSIVE subordinates AS (
+        SELECT dict_value, remark, 1 AS level
+        FROM sys_dict_data where dict_type = 'wl_type'
+        <if test="areaCode != null and areaCode != ''">
+            and dict_value =  #{areaCode}
+        </if>
+        UNION ALL
+        SELECT e.dict_value, e.remark, s.level + 1
+        FROM sys_dict_data e
+        JOIN subordinates s ON e.remark = s.dict_value
+    )
+    SELECT dict_value as code,remark as name, level FROM subordinates;
+    </select>
+
+</mapper>

@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>io.boot</groupId>
+        <artifactId>supervision-platform</artifactId>
+        <version>0.0.1.SNAPSHORT</version>
+    </parent>
+
+    <artifactId>supervision-platform-company</artifactId>
+    <packaging>pom</packaging>
+
+    <description>
+        企业端
+    </description>
+
+    <modules>
+        <module>company-dao</module>
+        <module>company-services</module>
+        <module>company-web</module>
+        <module>company-framework</module>
+    </modules>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- 核心模块-->
+            <dependency>
+                <groupId>io.boot</groupId>
+                <artifactId>company-framework</artifactId>
+                <version>${boot.core.version}</version>
+            </dependency>
+
+            <!--业务模块-->
+            <dependency>
+                <groupId>io.boot</groupId>
+                <artifactId>company-services</artifactId>
+                <version>${boot.core.version}</version>
+            </dependency>
+
+            <!--dao模块-->
+            <dependency>
+                <groupId>io.boot</groupId>
+                <artifactId>company-dao</artifactId>
+                <version>${boot.core.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+</project>

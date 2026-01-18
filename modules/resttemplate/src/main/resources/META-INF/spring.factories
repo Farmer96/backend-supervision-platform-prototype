@@ -1,0 +1,4 @@
+org.springframework.boot.autoconfigure.EnableAutoConfiguration=\
+  io.boot.fast.resttemplate.config.RestTemplateConfig,\
+  io.boot.fast.resttemplate.config.RestLogRecorderConfig
+

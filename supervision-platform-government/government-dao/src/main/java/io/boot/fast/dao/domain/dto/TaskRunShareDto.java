@@ -1,0 +1,114 @@
+package io.boot.fast.dao.domain.dto;
+
+import java.time.LocalDateTime;
+
+import javax.validation.constraints.NotBlank;
+import javax.validation.constraints.NotNull;
+
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
+
+import io.boot.fast.common.utils.validation.InsertGroup;
+import io.boot.fast.common.utils.validation.UpdateGroup;
+import io.swagger.annotations.ApiModelProperty;
+import lombok.Data;
+
+@Data
+public class TaskRunShareDto {
+    /**
+     * 主键ID
+     */
+    @ApiModelProperty(value = "主键ID")
+    private Long id;
+
+    /**
+     * 任务编码
+     */
+    @ApiModelProperty(value = "任务编码")
+    private String taskCode;
+
+    /**
+     *  共享的原始企业
+     */
+    @ApiModelProperty(value = "共享的原始企业")
+    private String shareSrcCompany;
+
+    /**
+     * 共享的目的企业名称
+     */
+    @ApiModelProperty(value = "共享的目的企业名称")
+    private String shareDrcCompanyName;
+
+    /* 共享目的*/
+    @ApiModelProperty(value = "共享目的")
+    private String shareDataContent;
+    
+    /**
+     * 共享的目的企业编码
+     */
+    @ApiModelProperty(value = "共享的目的企业编码")
+    private String shareDrcCompanyCode;
+    /**
+     * 文件列表
+     */
+    @ApiModelProperty(value = "文件列表")
+    private String shareFileList;
+
+    /**
+     * 文件类型
+     */
+    @ApiModelProperty(value = "文件类型")
+    private String shareFileType;
+
+    /**
+     * 文件校验码
+     */
+    @ApiModelProperty(value = "文件校验码")
+    private String shareFileMd5;
+
+    /**
+     * 共享数据类型
+     */
+    @ApiModelProperty(value = "共享数据类型")
+    private String shareDataType;
+    /**
+     * 共享时间
+     */
+    @ApiModelProperty(value = "共享时间")
+    private LocalDateTime shareTime;
+    /**
+     * 数据等级
+     */
+    @ApiModelProperty(value = "数据等级")
+    private String shareDataGrade;
+
+    /**
+     * 操作员
+     */
+    @ApiModelProperty(value = "操作员")
+    private String shareUserName;
+
+    /**
+     * 数据的大小
+     */
+    @ApiModelProperty(value = "数据的大小")
+    private Integer shareDataSize;
+    /**
+     * 共享数据传输方式
+     */
+    @ApiModelProperty(value = "共享数据传输方式")
+    private String shareDatatransType;
+    /**
+     * 数据共享的协议
+     */
+    @ApiModelProperty(value = "数据共享的协议")
+    private String shareDataAgreement;
+
+    @ApiModelProperty(value = "日志数据校验结果")
+    private String taskDataValidation;
+    /**
+     * 企业ID
+     */
+    @ApiModelProperty("企业ID")
+    private Long companyId;
+}

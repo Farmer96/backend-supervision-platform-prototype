@@ -1,0 +1,267 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.TaskErrorBaseMapper">
+
+    <select id="countProcessed" resultType="io.boot.fast.dao.domain.dto.TimeCountDto">
+        WITH date_series AS (SELECT generate_series(
+        #{startDate}::DATE,
+        current_date,
+        interval '1 day'
+        ) ::DATE AS day
+        )
+        SELECT ds.day as countTime,
+        COALESCE(COUNT(a.create_time), 0) AS countNumber
+        FROM date_series ds
+        LEFT JOIN (select t.create_time
+        from task_error_base t
+        where t.create_time > #{startDate}::DATE and t.is_del = 0
+        <if test="businessType!=null and businessType!=''">
+            and t.task_son_code = #{businessType}
+        </if>
+        <if test="appealStatus!=null and !appealStatus.isEmpty()">
+            and t.appeal_status in
+            <foreach collection="appealStatus" item="item" separator="," open="(" close=")">
+                #{item}
+            </foreach>
+        </if>
+        ) a
+        ON ds.day = DATE (a.create_time)
+        GROUP BY ds.day
+        ORDER BY ds.day
+    </select>
+
+    <select id="countProcessedNew" resultType="io.boot.fast.dao.domain.dto.TimeCountDto">
+        WITH date_series AS (SELECT generate_series(
+        #{startDate}::DATE,
+        current_date,
+        interval '1 day'
+        ) ::DATE AS day
+        )
+        SELECT ds.day as countTime,
+        COALESCE(COUNT(a.create_time), 0) AS countNumber
+        FROM date_series ds
+        LEFT JOIN (select t.create_time
+        from task_error_base t
+        where t.create_time > #{startDate}::DATE and t.is_del = 0
+        and t.process_status != '102'
+        ) a
+        ON ds.day = DATE (a.create_time)
+        GROUP BY ds.day
+        ORDER BY ds.day
+    </select>
+
+    <select id="countErrorProcessed" resultType="io.boot.fast.dao.domain.dto.TimeCountDto">
+        WITH date_series AS (
+        SELECT generate_series(
+        DATE(#{start}),
+        DATE(#{end}),
+        interval '1 day' )::DATE AS day
+        )
+        SELECT
+        TO_CHAR(ds.day, 'yyyy-MM-dd') AS countTime,
+        COALESCE(COUNT(t.id), 0) AS countNumber
+        FROM date_series ds
+        LEFT JOIN task_error_base t ON (
+        <if test="isProcessed">
+            DATE(t.approval_time) = ds.day
+            AND t.process_status = '100'
+            AND t.approval_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="!isProcessed">
+            DATE(t.create_time) = ds.day
+            AND (t.process_status != '100' OR t.process_status IS NULL)
+            AND t.create_time BETWEEN #{start} AND #{end}
+        </if>
+        )
+        WHERE t.is_del = 0
+        <if test="businessType != null and businessType != ''">
+            AND t.task_son_code = #{businessType}
+        </if>
+        GROUP BY ds.day
+        ORDER BY ds.day
+    </select>
+
+    <select id="countErrorProcessedTotal" resultType="java.lang.Integer">
+        SELECT
+        COALESCE(COUNT(t.id), 0)
+        FROM task_error_base t
+        WHERE t.is_del = 0
+        <choose>
+            <when test="isProcessed">
+                AND t.process_status = '100'
+
+            </when>
+            <otherwise>
+                AND (t.process_status != '100' OR t.process_status IS NULL)
+            </otherwise>
+        </choose>
+        <if test="start != null and end != null">
+            AND t.create_time BETWEEN #{start} AND #{end}
+        </if>
+        <if test="businessType != null and businessType != ''">
+            AND t.task_son_code = #{businessType}
+        </if>
+    </select>
+
+    <select id="listEvent" parameterType="io.boot.fast.dao.domain.dto.EventListParam"
+            resultType="io.boot.fast.dao.domain.dto.EventListDto">
+        select  ts.id,
+        ti.task_name,
+        ti.task_type,
+        ts.task_son_code as business_type,
+        ts.task_code,
+        ts.company_id,
+        ts.company_name,
+        ts.company_code,
+        ts.appeal_desc,
+        ts.appeal_remark,
+        ts.task_error_time,
+        ts.car_vim vin,
+        ts.exception_code,
+        ts.exception_category,
+        tr.task_data_type data_type,
+        tr2.complete_data_type data_type2,
+        tr3.storage_data_type data_type3,
+        tr4.trans_data_type data_type4,
+        tr5.file_dat_type data_type5,
+        tr6.out_data_type data_type6,
+        tr7.share_data_type data_type7,
+        tr8.destory_data_type data_type8,
+        ts.create_time,
+        ts.report_status,
+        ts.status,
+        ts.task_error_code error_code,
+        ts.task_error_text error_text,
+        ts.appeal_status,
+        ts.is_feed_back,
+        ts.current_node,
+        ts.priority_level,
+        ts.task_error_code,
+        ts.task_error_text,
+        ts.problem_desc,
+        ts.process_status,
+        ts.feedback_time,
+        ts.approval_time,
+        -- 添加 ORDER BY 中使用的 CASE 表达式
+        CASE
+        WHEN ts.process_status IS NULL THEN 0
+        WHEN ts.process_status = '101' THEN 1
+        WHEN ts.process_status = '102' THEN 2
+        WHEN ts.process_status = '103' THEN 3
+        WHEN ts.process_status = '104' THEN 4
+        WHEN ts.process_status = '105' THEN 5
+        WHEN ts.process_status = '100' THEN 6
+        ELSE 7
+        END as process_order,
+        -- 添加其他 ORDER BY 列
+        ts.appeal_status as order_appeal_status,
+        ts.create_time as order_create_time
+        from task_error_base ts
+        left join task_info ti on ts.task_code = ti.task_code
+        left join task_run_car_info tr on ts.task_run_car_info_id = tr.id and ts.task_son_code = '1'
+        left join task_run_complete_info tr2 on ts.task_run_car_info_id = tr2.id and ts.task_son_code = '2'
+        left join task_run_save_info tr3 on ts.task_run_car_info_id = tr3.id and ts.task_son_code = '3'
+        left join task_run_trans_info tr4 on ts.task_run_car_info_id = tr4.id and ts.task_son_code = '4'
+        left join task_run_use_info tr5 on ts.task_run_car_info_id = tr5.id and ts.task_son_code = '5'
+        left join task_run_out_info tr6 on ts.task_run_car_info_id = tr6.id and ts.task_son_code = '6'
+        left join task_run_share_info tr7 on ts.task_run_car_info_id = tr7.id and ts.task_son_code = '7'
+        left join task_run_destory_info tr8 on ts.task_run_car_info_id = tr8.id and ts.task_son_code = '8'
+        left JOIN task_error_info b ON b.task_error_code::text = ANY(string_to_array(ts.task_error_code, ','))
+        <where>
+            ts.is_del = 0
+            <if test="taskType!=null and taskType!=''">
+                and ti.task_type=#{taskType}::INTEGER
+            </if>
+            <if test="businessType!=null and businessType!=''">
+                and ts.task_son_code = #{businessType}
+            </if>
+            <if test="priorityLevel!=null and priorityLevel!=''">
+                and ts.priority_level = #{priorityLevel}
+            </if>
+            <if test="appealStatus!=null and appealStatus!=''">
+                and ts.appeal_status = #{appealStatus}
+            </if>
+            <choose>
+                <when test='processStatus == "1"'>
+                    and (ts.process_status is null or ts.process_status = '102')
+                </when>
+                <when test='processStatus == "2"'>
+                    and ts.process_status != '100'
+                </when>
+                <when test='processStatus == "3"'>
+                    and ts.process_status = '100'
+                </when>
+            </choose>
+            <if test="dataType!=null and dataType!=''">
+                and tr.task_data_type=#{dataType}
+            </if>
+            <if test="companyName!=null and companyName!=''">
+                and ts.company_name like concat('%', #{companyName}, '%')
+            </if>
+            <if test="reportStatus!=null and reportStatus!=''">
+                and ts.report_status=#{reportStatus}
+            </if>
+            <if test="exceptionCategory!=null and exceptionCategory!=''">
+                and ts.exception_category = #{exceptionCategory}
+            </if>
+            <if test="isFeedBack!=null and isFeedBack!=''">
+                and ts.is_feed_back=#{isFeedBack}
+            </if>
+            <if test="exceptionCode!=null and exceptionCode!=''">
+                and ts.exception_code=#{exceptionCode}
+            </if>
+            <if test="serviceCompanyId!=null and serviceCompanyId!=''">
+                and ts.service_company_id = #{serviceCompanyId}
+            </if>
+
+            <if test="taskCode!=null and taskCode!=''">
+                and ts.task_code = #{taskCode}
+            </if>
+            <if test="vin!=null and vin!=''">
+                and ts.car_vim=#{vin}
+            </if>
+            <if test="taskErrorText!=null and taskErrorText!=''">
+                and ts.task_error_text like concat('%', #{taskErrorText}, '%')
+            </if>
+            <if test="startTime!=null">
+                and DATE_TRUNC('second', ts.create_time) <![CDATA[>=]]> #{startTime}
+            </if>
+            <if test="endTime!=null">
+                and DATE_TRUNC('second', ts.create_time) <![CDATA[<=]]> #{endTime}
+            </if>
+            <if test="ids!=null and !ids.isEmpty()">
+                and ts.id in
+                <foreach collection="ids" item="item" separator="," open="(" close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="taskErrorLevel!=null and taskErrorLevel!=''">
+                and b.task_errorlevel = #{taskErrorLevel}
+            </if>
+            <if test="taskErrorCode!=null and taskErrorCode!=''">
+                and b.task_error_type = #{taskErrorCode}
+            </if>
+        </where>
+        order by
+        process_order,
+        order_appeal_status Asc,
+        order_create_time desc
+
+    </select>
+
+    <update id="updateIsFeedBack">
+        UPDATE task_error_base SET is_feed_back = null WHERE (id = #{id})
+    </update>
+
+    <select id="getTaskErrorTextList" resultType="io.boot.fast.dao.domain.vo.EventTaskErrorVo">
+        SELECT
+        task_error_code,
+        task_error_text
+        FROM
+        task_error_base
+        GROUP BY
+        task_error_code,
+        task_error_text
+    </select>
+
+</mapper>

@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.CompanyInfoMapper">
+
+    <resultMap id="PageListResultMap" type="io.boot.fast.dao.domain.vo.CompanyListVo">
+        <id column="id" property="id"/>
+        <result column="company_name" property="companyName"/>
+        <result column="company_type" property="companyType"/>
+        <result column="company_url" property="companyUrl"/>
+        <result column="company_score" property="companyScore"/>
+        <result column="company_code" property="companyCode"/>
+        <result column="cooperative_company_code" property="cooperativeCompanyCode"/>
+        <result column="car_number" property="carNumber"/>
+        <result column="car_number" property="carNumber"/>
+        <result column="fence_number" property="fenceNumber"/>
+        <collection property="aptitudeApprovalStatusList" column="id" select="selectAptitudeStatus"/>
+    </resultMap>
+
+    <select id="companyOverview" resultType="Map">
+        SELECT
+        ci.company_type,
+        COUNT(*) AS total_count,
+        COUNT(
+        CASE
+        WHEN ca_agg.company_id IS NULL THEN 1
+        END
+        ) AS abnormal_count
+        FROM
+        company_info ci
+        LEFT JOIN (
+        SELECT DISTINCT company_id
+        FROM company_aptitude
+        ) ca_agg ON ci.ID = ca_agg.company_id
+        WHERE
+        ci.is_del = 0
+        GROUP BY
+        ci.company_type;
+    </select>
+
+    <select id="selectPageList" parameterType="io.boot.fast.dao.domain.dto.CompanyListDto"
+            resultMap="PageListResultMap">
+        select tmp.*,
+        (select count(distinct car_vim) from task_run_car_info where company_id=tmp.id) car_number,
+        (select count(*) fences from electronic_fence where company_id=tmp.id) fence_number
+        from (select distinct ci.id,ci.company_name,ci.status,ci.company_code,ci.cooperative_company_code,ci.company_type,ci.company_url,ci.company_score
+        from company_info ci left join company_aptitude ca on ci.id = ca.company_id
+
+        <where>
+            ci.is_del = 0
+            <if test="companyType!=null and companyType!=''">
+                and ci.company_type = #{companyType}
+            </if>
+            <if test="cooperativeCompanyCode!=null and cooperativeCompanyCode!=''">
+                and ci.cooperative_company_code = #{cooperativeCompanyCode}
+            </if>
+            <if test="companyName!=null and companyName!=''">
+                and ci.company_name like concat('%',#{companyName},'%')
+            </if>
+            <if test="companyCode!=null and companyCode!=''">
+                and ci.company_code = #{companyCode}
+            </if>
+            <if test="aptitudeStatus!=null and aptitudeStatus=='-1'">
+                and ca.id is null
+            </if>
+            <if test="aptitudeStatus!=null and aptitudeStatus!='-1'">
+                and ca.aptitude_approval_status = #{aptitudeStatus}
+            </if>
+        </where>
+        ) tmp
+    </select>
+
+    <select id="selectAptitudeStatus" resultType="java.lang.String">
+        select distinct aptitude_approval_status
+        from company_aptitude
+        where is_del = 0 and company_id = #{id}
+    </select>
+
+    <select id="companyCountStatistics" resultType="io.boot.fast.dao.domain.vo.CompanyStatisticsVo">
+        SELECT
+        comp.companyTotalCount,
+        comp.serviceTotalCount,
+        comp.companyCount,
+        comp.serviceCount,
+        car.carTotalCount,
+        car.carNewCount
+        FROM (
+        SELECT
+        COUNT(CASE WHEN company_type = '1000' THEN 1 END) AS companyTotalCount,
+        COUNT(CASE WHEN company_type = '1001' THEN 1 END) AS serviceTotalCount,
+        COUNT(CASE WHEN company_type = '1000' AND DATE(create_time) BETWEEN #{startTime} AND #{endTime} THEN 1 END) AS companyCount,
+        COUNT(CASE WHEN company_type = '1001' AND DATE(create_time) BETWEEN #{startTime} AND #{endTime} THEN 1 END) AS serviceCount
+        FROM company_info
+        WHERE is_del = 0 and DATE(create_time)  <![CDATA[ <= ]]>  #{endTime}
+        ) AS comp
+        CROSS JOIN (
+        SELECT
+        COUNT(*) AS carTotalCount,
+        COUNT(CASE WHEN DATE(create_time) BETWEEN #{startTime} AND #{endTime} THEN 1 END) AS carNewCount
+        FROM car_info
+        WHERE is_del = 0 and DATE(create_time)  <![CDATA[ <= ]]>  #{endTime}
+        ) AS car;
+    </select>
+
+    <select id="companyStatistics" resultType="io.boot.fast.dao.domain.vo.CompanyStatisticsVo">
+        WITH months AS (
+        SELECT generate_series(1, 12) AS month
+        ),
+        month_dates AS (
+        SELECT
+        m.month,
+        DATE_TRUNC('month', MAKE_DATE(#{year}, m.month, 1)) AS start_date,
+        (DATE_TRUNC('month', MAKE_DATE(#{year}, m.month, 1)) + INTERVAL '1 month' - INTERVAL '1 day')::DATE AS end_date
+        FROM months m
+        ),
+        company_stats AS (
+        SELECT
+        md.month,
+        COUNT(ci.id) FILTER (WHERE ci.create_time <![CDATA[ <= ]]> md.end_date AND ci.company_type = '1000') AS companyTotalCount,
+        COUNT(ci.id) FILTER (WHERE ci.create_time <![CDATA[ <= ]]> md.end_date AND ci.company_type = '1001') AS serviceTotalCount,
+        COUNT(ci.id) FILTER (WHERE ci.create_time BETWEEN md.start_date AND md.end_date AND ci.company_type = '1000') AS companyCount,
+        COUNT(ci.id) FILTER (WHERE ci.create_time BETWEEN md.start_date AND md.end_date AND ci.company_type = '1001') AS serviceCount
+        FROM month_dates md
+        LEFT JOIN company_info ci ON ci.is_del = 0
+        AND ci.create_time <![CDATA[ <= ]]> md.end_date
+        AND EXTRACT(YEAR FROM ci.create_time) = #{year}
+        GROUP BY md.month
+        ),
+        car_stats AS (
+        SELECT
+        md.month,
+        COUNT(c.id) FILTER (WHERE c.create_time <![CDATA[ <= ]]> md.end_date) AS carTotalCount,
+        COUNT(c.id) FILTER (WHERE c.create_time BETWEEN md.start_date AND md.end_date) AS carNewCount
+        FROM month_dates md
+        LEFT JOIN car_info c ON c.is_del = 0
+        AND c.create_time <![CDATA[ <= ]]> md.end_date
+        AND EXTRACT(YEAR FROM c.create_time) = #{year}
+        GROUP BY md.month
+        )
+        SELECT
+        md.month AS month,
+        COALESCE(cs.companyTotalCount, 0) AS companyTotalCount,
+        COALESCE(cs.serviceTotalCount, 0) AS serviceTotalCount,
+        COALESCE(cs.companyCount, 0) AS companyCount,
+        COALESCE(cs.serviceCount, 0) AS serviceCount,
+        COALESCE(car.carTotalCount, 0) AS carTotalCount,
+        COALESCE(car.carNewCount, 0) AS carNewCount
+        FROM month_dates md
+        LEFT JOIN company_stats cs ON md.month = cs.month
+        LEFT JOIN car_stats car ON md.month = car.month
+        ORDER BY md.month;
+    </select>
+
+</mapper>

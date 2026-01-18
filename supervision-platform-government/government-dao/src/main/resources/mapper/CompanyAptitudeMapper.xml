@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.CompanyAptitudeMapper">
+
+    <select id="flowList" parameterType="io.boot.fast.dao.domain.dto.AptitudeFlowListParam"
+            resultType="io.boot.fast.dao.domain.vo.AptitudeFlowListVo">
+        select ca.id,
+               ci.company_type,
+               ci.company_name,
+               ca.aptitude_type,
+               ca.aptitude_info,
+               ca.flow_process_id,
+               ca.aptitude_code,
+               ca.flow_process_status,
+               ca.create_time,
+               ca.aptitude_approval_remark,
+               ca.aptitude_approval_time,
+               ca.aptitude_file_name,
+               ca.aptitude_file_url
+        from company_aptitude ca
+                 left join company_info ci on ca.company_id = ci.id
+        <where>
+            <if test="companyType!=null and companyType!=''">
+                and ci.company_type=#{companyType}
+            </if>
+            <if test="companyName!=null and companyName!=''">
+                and ci.company_name like concat('%',#{companyName},'%')
+            </if>
+            <if test="aptitudeType!=null and aptitudeType!=''">
+                and ca.aptitude_type=#{aptitudeType}
+            </if>
+            <if test="flowProcessStatus!=null">
+                and ca.flow_process_status=#{flowProcessStatus}
+            </if>
+            <if test="aptitudeCode!=null and aptitudeCode!=''">
+                and ca.aptitude_code=#{aptitudeCode}
+            </if>
+            <if test="startTime!=null">
+                and ca.create_time>#{startTime}
+            </if>
+            <if test="endTime!=null">
+                and ca.create_time <![CDATA[<]]> #{endTime}
+            </if>
+            <if test="approvalTimeStart!=null">
+                and ca.aptitude_approval_time>#{approvalTimeStart}
+            </if>
+            <if test="approvalTimeEnd!=null">
+                and ca.aptitude_approval_time <![CDATA[<]]> #{approvalTimeEnd}
+            </if>
+        </where>
+        ORDER BY ca.aptitude_approval_status ASC, ca.create_time DESC
+
+    </select>
+
+
+    <select id="aptitudeCountByCompanyId" resultType="io.boot.fast.dao.domain.vo.AptitudeCountVo">
+        SELECT COUNT
+        ( * ) countTotal,
+        COUNT ( CASE WHEN  aptitude_approval_status = '0' THEN 1 END ) approvalCount,
+        COUNT ( CASE WHEN  aptitude_approval_status = '2' THEN 1 END ) returnCount,
+        COUNT ( CASE WHEN  aptitude_approval_status = '1' THEN 1 END ) complianceCount
+        FROM
+        company_aptitude where is_del = 0 and company_id = #{companyId}
+    </select>
+
+</mapper>

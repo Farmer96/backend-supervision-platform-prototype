@@ -1,0 +1,134 @@
+package io.boot.fast.web.controller.business;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+import org.springframework.beans.BeanUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import io.boot.fast.api.government.TaskRunUseApi;
+import io.boot.fast.api.government.model.TaskRunShareReportBody;
+import io.boot.fast.api.government.model.TaskRunUseReportBody;
+import io.boot.fast.common.annotation.Log;
+import io.boot.fast.common.domain.R;
+import io.boot.fast.common.domain.page.PageResult;
+import io.boot.fast.common.enums.OperateType;
+import io.boot.fast.common.utils.validation.InsertGroup;
+import io.boot.fast.common.utils.validation.UpdateGroup;
+import io.boot.fast.dao.domain.dto.TaskRunSaveDto;
+import io.boot.fast.dao.domain.dto.TaskRunUseDto;
+import io.boot.fast.dao.domain.entity.TaskRunSaveInfo;
+import io.boot.fast.dao.domain.entity.TaskRunShareInfo;
+import io.boot.fast.dao.domain.entity.TaskRunTransInfo;
+import io.boot.fast.dao.domain.entity.TaskRunUseInfo;
+import io.boot.fast.framework.web.controller.BaseController;
+import io.boot.fast.services.service.ITaskRunSaveService;
+import io.boot.fast.services.service.ITaskRunUseService;
+import io.swagger.annotations.Api;
+import io.swagger.annotations.ApiOperation;
+
+@RestController
+@Api(tags = "使用任务日志信息表")
+@RequestMapping("/business/taskRunUseInfo")
+public class TaskRunUseController extends BaseController implements TaskRunUseApi{
+
+    @Autowired
+    private ITaskRunUseService iTaskRunUseInfoService;
+
+    /**
+     * 使用任务日志信息表列表
+     * @TaskRunTransDto 
+     * @return
+     */
+    @GetMapping("/selectList")
+    @ApiOperation("使用任务日志信息表列表接口")
+    public R<PageResult<TaskRunUseInfo>> selectList(TaskRunUseDto useRunInfoDto) {
+        startPage();
+        List<TaskRunUseInfo> list = iTaskRunUseInfoService.selectList(useRunInfoDto);
+        return toPage(list);
+    }
+
+
+/**
+     * 通过id查询详细信息
+     *
+     * @param id 主键ID
+     * @return
+     */
+    @GetMapping("/detailsById")
+    @ApiOperation("通过id查询详细信息")
+    public R<TaskRunUseInfo> detailsById(@RequestParam("id") Long id) {
+        return R.success(iTaskRunUseInfoService.detailsById(id));
+    }
+
+    /**
+     * 新增接口
+     *
+     * @param taskRunTransInfo 新增数据
+     * @return 结果
+     */
+    @Log(title = "使用任务日志信息表", businessType = OperateType.INSERT)
+    @ApiOperation("新增接口")
+    @PostMapping("/insert")
+    public R<TaskRunUseInfo> insert(@RequestBody @Validated({InsertGroup.class}) TaskRunUseInfo useRunTransInfo) {
+        useRunTransInfo.setCreateTime(LocalDateTime.now());
+        useRunTransInfo.setCreatorId(getUserId());
+        useRunTransInfo.setCreator(getUsername());
+        return iTaskRunUseInfoService.insert(useRunTransInfo);
+    }
+
+
+    @Override
+    @PostMapping("/taskRunUsePush")
+    @ApiOperation("使用任务日志上传接口")
+    public R<Boolean> taskRunUsePush(@RequestBody TaskRunUseReportBody taskrunPushReq) {
+        TaskRunUseInfo taskInfo = new TaskRunUseInfo();
+        BeanUtils.copyProperties(taskrunPushReq,taskInfo);
+        taskInfo.setCreateTime(LocalDateTime.now());
+        taskInfo.setCompanyId(getCompanyId());
+        taskInfo.setCreatorId(getUserId());
+        taskInfo.setCreator(getUsername());
+        R<Boolean> res = iTaskRunUseInfoService.taskRunUsePush(taskInfo);
+        return res;
+    }
+
+    /**
+     * 修改接口
+     *
+     * @param taskRunInfo 删除数据
+     * @return 结果
+     */
+    @Log(title = "使用任务日志信息表", businessType = OperateType.UPDATE)
+    @ApiOperation("修改接口")
+    @PostMapping("/update")
+    public R<TaskRunUseInfo> update(@RequestBody @Validated({UpdateGroup.class}) TaskRunUseInfo useRunTransInfo) {
+        useRunTransInfo.setUpdateTime(LocalDateTime.now());
+        useRunTransInfo.setUpdaterId(getUserId());
+        useRunTransInfo.setUpdater(getUsername());
+        return iTaskRunUseInfoService.update(useRunTransInfo);
+    }
+
+    /**
+     * 批量删除数据
+     *
+     * @param ids 需要删除的主键ID
+     * @return 结果
+     */
+    @Log(title = "使用任务日志信息表", businessType = OperateType.DELETE)
+    @ApiOperation("批量删除数据")
+    @DeleteMapping("/{ids}")
+    public R<Void> deleteByIds(@PathVariable("ids") Long[] ids) {
+        return iTaskRunUseInfoService.deleteByIds(ids);
+    }
+
+
+}

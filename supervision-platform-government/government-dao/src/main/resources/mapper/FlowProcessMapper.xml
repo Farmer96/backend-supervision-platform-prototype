@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.FlowProcessMapper">
+
+    <select id="queryFlowBusinessType" resultType="io.boot.fast.dao.domain.dto.QueryDataDto">
+        select business_type as key, COALESCE(count(1), 0) as value_one
+        from flow_process
+        where workflow_status = 301
+        group by business_type
+    </select>
+
+    <select id="queryMonthFlowList" resultType="io.boot.fast.dao.domain.dto.QueryDataCountDto">
+        SELECT EXTRACT(Month FROM create_time) AS key,
+               business_type as valueOne,
+               count(1)                        AS valueTwo
+        FROM flow_process
+        WHERE EXTRACT(YEAR FROM create_time) = #{year}
+          and workflow_status = 303
+        GROUP BY key, business_type
+        ORDER BY key
+    </select>
+</mapper>

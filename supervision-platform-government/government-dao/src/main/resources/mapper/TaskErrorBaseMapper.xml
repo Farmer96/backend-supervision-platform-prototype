@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.TaskErrorBaseMapper">
+
+    <select id="statisticsEventByMonth" resultType="io.boot.fast.dao.domain.dto.EventStatisticsDto">
+        WITH year_months AS (SELECT TO_CHAR(month_series, 'MM') AS month
+        FROM generate_series(
+            #{startTime}:: DATE, #{endTime}:: DATE, INTERVAL '1 month'
+            ) AS month_series
+            )
+        SELECT ym.month                                                                                                         as item,
+               COALESCE(COUNT(t.id), 0)                                                                                         AS total,
+               count(case when t.appeal_status = '${@io.boot.fast.common.enums.EventAppealStatus@SUBMIT.getCode()}' then 1 end) as appealed,
+               count(case
+                         when t.appeal_status = '${@io.boot.fast.common.enums.EventAppealStatus@SUCCEED.getCode()}' or
+                              t.appeal_status = '${@io.boot.fast.common.enums.EventAppealStatus@FAILED.getCode()}'
+                             then 1 end)                                                                                        as processed
+        FROM year_months ym
+                 left join (select id,appeal_status,create_time from task_error_base where create_time between #{startTime} and #{endTime}) t
+                           ON TO_CHAR(t.create_time, 'MM') = ym.month
+        GROUP BY ym.month
+        ORDER BY ym.month
+    </select>
+
+    <select id="listEvent" parameterType="io.boot.fast.dao.domain.dto.EventListParam"
+            resultType="io.boot.fast.dao.domain.dto.EventListDto">
+        select  t.id,
+        ci.company_type,
+        ci.company_name,
+        ti.task_name,
+        ti.task_type,
+        t.task_son_code business_type,
+        ti.task_code,
+        ti.status task_status,
+        t.appeal_status,
+        t.task_error_code error_code,
+        t.task_error_text error_text,
+        t.appeal_remark,
+        t.create_time,
+        t.exception_code,
+        t.priority_level,
+        t.exception_category,
+        t.approval_time,
+        t.flow_process_id
+        from task_error_base t
+        left join company_info ci on t.company_id = ci.id
+        left join task_info ti on t.task_code = ti.task_code
+        left JOIN task_error_info b ON b.task_error_code::text = ANY(string_to_array(t.task_error_code, ','))
+        <where>
+            <if test="companyType!=null and companyType!=''">
+                and ci.company_type=#{companyType}
+            </if>
+            <if test="companyName!=null and companyName!=''">
+                and ci.company_name like concat('%',#{companyName},'%')
+            </if>
+            <if test="taskType!=null and taskType!=''">
+                and ti.task_type=#{taskType}::INTEGER
+            </if>
+            <if test="businessType!=null and businessType!=''">
+                and t.task_son_code=#{businessType}
+            </if>
+            <if test="exceptionCode!=null and exceptionCode!=''">
+                and t.exception_code=#{exceptionCode}
+            </if>
+            <if test="taskCode!=null and taskCode!=''">
+                and ti.task_code=#{taskCode}
+            </if>
+            <if test="priorityLevel!=null and priorityLevel!=''">
+                and t.priority_level = #{priorityLevel}
+            </if>
+            <if test="taskErrorText!=null and taskErrorText!=''">
+                and t.task_error_text like concat('%', #{taskErrorText}, '%')
+            </if>
+            <if test="taskStatus!=null and taskStatus!=''">
+                and ti.status=#{taskStatus}::INTEGER
+            </if>
+            <if test="appealStatus!=null and appealStatus!=''">
+                and t.appeal_status=#{appealStatus}
+            </if>
+            <if test="startTime!=null">
+                and t.create_time>#{startTime}
+            </if>
+            <if test="endTime!=null">
+                and t.create_time <![CDATA[<]]> #{endTime}
+            </if>
+            <if test="taskErrorLevel!=null and taskErrorLevel!=''">
+                and b.task_errorlevel = #{taskErrorLevel}
+            </if>
+            <if test="taskErrorCode!=null and taskErrorCode!=''">
+                and b.task_error_type = #{taskErrorCode}
+            </if>
+        </where>
+        order by t.appeal_status Asc,t.create_time desc
+    </select>
+
+    <select id="listEventByAreaCode" resultType="io.boot.fast.dao.domain.entity.TaskErrorBase">
+        select t.*,ti.task_name
+        from task_error_base t
+        left join task_info ti on t.task_code = ti.task_code
+        <where>
+            <if test="areaCode!=null and areaCode!=''">
+                and ti.city_code = #{areaCode}
+            </if>
+            <if test="last!=null">
+                and t.create_time >= #{last}
+            </if>
+        </where>
+
+    </select>
+
+    <select id="getTaskErrorTextList" resultType="io.boot.fast.dao.domain.vo.EventTaskErrorVo">
+        SELECT
+        task_error_code,
+        task_error_text
+        FROM
+        task_error_base
+        GROUP BY
+        task_error_code,
+        task_error_text
+    </select>
+
+</mapper>

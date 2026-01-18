@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="io.boot.fast.dao.mapper.TaskSonMapper">
+    <select id="queryTaskStatisticsList" resultType="io.boot.fast.dao.domain.entity.TaskSon">
+        SELECT
+        ts.*
+        ,info.status as taskProcessStatus
+        FROM task_son ts
+        LEFT JOIN task_info info ON ts.task_code = info.task_code
+        <where>
+            <if test="taskSon.id != null">AND ts.id = #{taskSon.id}</if>
+            <if test="taskSon.taskId != null">AND ts.task_id = #{taskSon.taskId}</if>
+            <if test="taskSon.taskSonCode != null">AND ts.task_son_code = #{taskSon.taskSonCode}</if>
+            <if test="taskSon.taskCode != null and taskSon.taskCode != ''">AND ts.task_code = #{taskSon.taskCode}</if>
+            <if test="startTime != null and endTime != null">
+                AND ts.create_time BETWEEN #{startTime} AND #{endTime}
+            </if>
+            AND (info.status != 601 AND info.status != 602 ) and ts.is_del = 0 and info.is_del = 0
+        </where>
+    </select>
+</mapper>
